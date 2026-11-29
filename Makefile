@@ -3,10 +3,10 @@ CPPFLAGS ?= -Iinclude
 CXXFLAGS ?= -std=c++17 -Wall -Wextra
 
 BUILD_DIR := build
-DOMAIN_SOURCES := $(wildcard src/estrategias/*.cpp src/politicas/*.cpp src/services/*.cpp)
+DOMAIN_SOURCES := $(wildcard src/estrategias/*.cpp src/politicas/*.cpp src/modelos/*.cpp src/sistema/*.cpp src/util/*.cpp)
 GUI_SOURCES := src/gui/main.cpp src/gui/app.cpp
 CLI_SOURCES := main.cpp
-HEADERS := $(wildcard include/enums/*.hpp include/estrategias/*.hpp include/models/*.hpp include/politicas/*.hpp include/services/*.hpp include/gui/*.hpp)
+HEADERS := $(wildcard include/enums/*.hpp include/estrategias/*.hpp include/modelos/*.hpp include/politicas/*.hpp include/sistema/*.hpp include/util/*.hpp include/gui/*.hpp)
 SFML_LIBS ?= -lsfml-graphics -lsfml-window -lsfml-system
 
 .PHONY: all cli test clean

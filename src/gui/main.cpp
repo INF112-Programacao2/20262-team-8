@@ -1,8 +1,8 @@
-#include "include/gui/app.hpp"
-
+#include "gui/app.hpp"
+ 
 #include <iostream>
 #include <stdexcept>
-
+ 
 int main() {
     try {
         App app;
@@ -13,3 +13,4 @@ int main() {
         return 1;
     }
 }
+ 

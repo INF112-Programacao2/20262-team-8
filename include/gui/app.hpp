@@ -2,7 +2,7 @@
 #define GUI_APP_HPP
 
 #include "gui/widgets.hpp"
-#include "sistema/sistemagestao.hpp" 
+#include "sistema/sistemagestao.hpp"
 
 #include <array>
 #include <string>
@@ -38,10 +38,10 @@ private:
     std::vector<ui::ListItem> quadrasParaLista() const;
     std::vector<ui::ListItem> reservasParaLista(bool avaliaveis = false) const;
     std::vector<ui::ListItem> manutencoesParaLista() const;
-    std::vector<Reserva*> todasReservas() const;
-    Cliente* buscarCliente(int id) const;
-    Quadra* buscarQuadra(int id) const;
-    Reserva* buscarReserva(int id) const;
+    std::vector<const Reserva*> todasReservas() const;
+    const Cliente* buscarCliente(int id) const;
+    const Quadra* buscarQuadra(int id) const;
+    const Reserva* buscarReserva(int id) const;
     int inteiro(const std::string& texto, int padrao = -1) const;
     bool clicou(const sf::Event& evento, ui::Box box) const;
 

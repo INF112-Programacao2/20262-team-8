@@ -1,9 +1,8 @@
 #include "gui/app.hpp"
 
-#include "include/sistema/servicoReservas.hpp"
-
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <iomanip>
 #include <limits>
 #include <optional>
@@ -42,6 +41,26 @@ std::string horaTexto(int hora) {
 
 ui::Box menuBox(int indice) {
     return {15.f, 106.f + static_cast<float>(indice) * 51.f, 185.f, 42.f};
+}
+
+// getCategoria() devolve a descricao completa ("Coberta (+15%)"); na lista basta o nome.
+std::string nomeCurtoCategoria(const std::string& categoria) {
+    return categoria.substr(0, categoria.find(" ("));
+}
+
+// O sistema nao le o relogio sozinho: ao abrir a janela copiamos a data e a hora locais
+// do computador para ele (depois os campos da lateral permitem ajustar).
+void sincronizarRelogio(SistemaGestao& sistema) {
+    const std::time_t agora = std::time(nullptr);
+    const std::tm* local = std::localtime(&agora);
+    if (local == nullptr) {
+        return;
+    }
+    char data[11];
+    if (std::strftime(data, sizeof(data), "%Y-%m-%d", local) == 10) {
+        sistema.definirDataHoje(data);
+    }
+    sistema.definirHoraAgora(local->tm_hour);
 }
 
 bool parsePreco(std::string texto, double& preco) {
@@ -102,6 +121,7 @@ App::App()
             "Nenhuma fonte encontrada; instale uma fonte DejaVu/Liberation ou use assets/fonte.ttf.");
     }
 
+    sincronizarRelogio(sistema_);
     campos_[0].setValue(sistema_.getDataHoje());
     campos_[1].setValue(std::to_string(sistema_.getHoraAgora()));
     atualizarListas();
@@ -199,11 +219,9 @@ void App::tratarEvento(const sf::Event& evento) {
         if (clicou(evento, {250, 270, 300, 42})) {
             cadastrarCliente();
         } else if (clicou(evento, {250, 330, 300, 42})) {
-            Cliente* cliente = buscarCliente(listaA_.selectedId());
-            if (cliente == nullptr) {
-                mostrarMensagem("Selecione um cliente.", false);
+            if (!sistema_.desbloquearCliente(listaA_.selectedId())) {
+                mostrarMensagem(sistema_.getUltimoErro(), false);
             } else {
-                cliente->zerarFaltas();
                 atualizarListas();
                 mostrarMensagem("Faltas do cliente removidas.", true);
             }
@@ -266,7 +284,7 @@ void App::tratarEvento(const sf::Event& evento) {
 
 void App::atualizarRelogio() {
     const std::string data = campos_[0].value();
-    if (ServicoReservas::dataValida(data) && data != sistema_.getDataHoje()) {
+    if (SistemaGestao::dataValida(data) && data != sistema_.getDataHoje()) {
         sistema_.definirDataHoje(data);
     }
     const int hora = inteiro(campos_[1].value());
@@ -315,47 +333,24 @@ std::vector<ui::TextField*> App::camposDaTela() {
     return {};
 }
 
-std::vector<Reserva*> App::todasReservas() const {
-    std::vector<Reserva*> reservas;
-    for (int indiceCliente = 0; indiceCliente < sistema_.getQtdClientes(); ++indiceCliente) {
-        const std::vector<Reserva*> doCliente =
-            sistema_.getCliente(indiceCliente)->getReservas();
-        reservas.insert(reservas.end(), doCliente.begin(), doCliente.end());
+std::vector<const Reserva*> App::todasReservas() const {
+    std::vector<const Reserva*> reservas;
+    for (int indice = 0; indice < sistema_.getQtdReservas(); ++indice) {
+        reservas.push_back(sistema_.getReserva(indice));
     }
-    std::sort(reservas.begin(), reservas.end(),
-              [](const Reserva* esquerda, const Reserva* direita) {
-                  return esquerda->getId() < direita->getId();
-              });
     return reservas;
 }
 
-Cliente* App::buscarCliente(int id) const {
-    for (int indice = 0; indice < sistema_.getQtdClientes(); ++indice) {
-        Cliente* cliente = sistema_.getCliente(indice);
-        if (cliente != nullptr && cliente->getId() == id) {
-            return cliente;
-        }
-    }
-    return nullptr;
+const Cliente* App::buscarCliente(int id) const {
+    return sistema_.buscarCliente(id);
 }
 
-Quadra* App::buscarQuadra(int id) const {
-    for (int indice = 0; indice < sistema_.getQtdQuadras(); ++indice) {
-        Quadra* quadra = sistema_.getQuadra(indice);
-        if (quadra != nullptr && quadra->getId() == id) {
-            return quadra;
-        }
-    }
-    return nullptr;
+const Quadra* App::buscarQuadra(int id) const {
+    return sistema_.buscarQuadra(id);
 }
 
-Reserva* App::buscarReserva(int id) const {
-    for (Reserva* reserva : todasReservas()) {
-        if (reserva->getId() == id) {
-            return reserva;
-        }
-    }
-    return nullptr;
+const Reserva* App::buscarReserva(int id) const {
+    return sistema_.buscarReserva(id);
 }
 
 std::vector<ui::ListItem> App::clientesParaLista() const {
@@ -384,7 +379,7 @@ std::vector<ui::ListItem> App::quadrasParaLista() const {
     for (int indice = 0; indice < sistema_.getQtdQuadras(); ++indice) {
         const Quadra* quadra = sistema_.getQuadra(indice);
         std::string linha = "#" + std::to_string(quadra->getId()) + " " +
-                            quadra->getNome() + " | " + quadra->getCategoria() +
+                            quadra->getNome() + " | " + nomeCurtoCategoria(quadra->getCategoria()) +
                             " | " + dinheiro(quadra->getPrecoHora()) + "/h";
         if (!quadra->isAtiva()) {
             linha += " | INATIVA";
@@ -419,7 +414,7 @@ std::vector<ui::ListItem> App::reservasParaLista(bool avaliaveis) const {
             linha += " | " + reserva->getStatusTexto() + " | " +
                      dinheiro(reserva->getValorTotal());
             if (reserva->getStatus() == StatusReserva::Cancelada) {
-                linha += " | reembolso " + dinheiro(reserva->getValorReembolso());
+                linha += " | reembolso " + dinheiro(reserva->getReembolso());
             }
             itens.push_back({reserva->getId(), std::move(linha)});
         }
@@ -502,6 +497,10 @@ void App::cadastrarCliente() {
         return;
     }
     const int id = sistema_.cadastrarCliente(campos_[2].value(), campos_[3].value());
+    if (id < 0) {
+        mostrarMensagem(sistema_.getUltimoErro(), false);
+        return;
+    }
     campos_[2].clear();
     campos_[3].clear();
     atualizarListas();
@@ -509,26 +508,34 @@ void App::cadastrarCliente() {
 }
 
 void App::cadastrarQuadra() {
-    std::vector<TipoQuadra> tipos;
-    const TipoQuadra opcoes[] = {
-        FUTEBOL, BASQUETE, VOLEI, TENIS, BEACH_TENNIS, PADEL, HANDEBOL
+    const TipoQuadra opcoes[Quadra::MAX_TIPOS] = {
+        TipoQuadra::Futebol, TipoQuadra::Basquete, TipoQuadra::Volei, TipoQuadra::Tenis,
+        TipoQuadra::BeachTennis, TipoQuadra::Padel, TipoQuadra::Handebol
     };
+    TipoQuadra tipos[Quadra::MAX_TIPOS];
+    int qtdTipos = 0;
     for (std::size_t indice = 0; indice < modalidades_.size(); ++indice) {
         if (modalidades_[indice]) {
-            tipos.push_back(opcoes[indice]);
+            tipos[qtdTipos] = opcoes[indice];
+            ++qtdTipos;
         }
     }
     double preco = 0;
     if (campos_[4].value().empty() || campos_[5].value().empty() ||
-        tipos.empty() || !parsePreco(campos_[6].value(), preco)) {
+        qtdTipos == 0 || !parsePreco(campos_[6].value(), preco)) {
         mostrarMensagem("Preencha nome, local, preco e ao menos uma modalidade.", false);
         return;
     }
     const int id = sistema_.cadastrarQuadra(
-        campos_[4].value(), campos_[5].value(), tipos, preco,
-        static_cast<TipoEstrategia>(estrategia_),
-        static_cast<Categoria>(categoria_),
+        campos_[4].value(), campos_[5].value(), preco,
+        static_cast<Categoria>(categoria_), tipos, qtdTipos,
         static_cast<TipoPolitica>(politica_));
+    if (id < 0) {
+        mostrarMensagem(sistema_.getUltimoErro(), false);
+        return;
+    }
+    // A estrategia de preco so pode ser escolhida depois que a quadra existe.
+    sistema_.definirEstrategiaQuadra(id, static_cast<TipoEstrategia>(estrategia_));
     campos_[4].clear();
     campos_[5].clear();
     campos_[6].clear();
@@ -538,8 +545,8 @@ void App::cadastrarQuadra() {
 }
 
 void App::criarReserva() {
-    Cliente* cliente = buscarCliente(listaA_.selectedId());
-    Quadra* quadra = buscarQuadra(listaB_.selectedId());
+    const Cliente* cliente = buscarCliente(listaA_.selectedId());
+    const Quadra* quadra = buscarQuadra(listaB_.selectedId());
     const int hora = inteiro(campos_[8].value());
     const int duracao = inteiro(campos_[9].value());
     if (cliente == nullptr || quadra == nullptr || campos_[7].value().empty() ||
@@ -547,41 +554,47 @@ void App::criarReserva() {
         mostrarMensagem("Selecione cliente e quadra; informe data, inicio e duracao.", false);
         return;
     }
-    try {
-        Reserva* reserva = sistema_.criarReserva(
-            *cliente, *quadra, campos_[7].value(), hora, duracao);
-        atualizarListas();
-        mostrarMensagem("Reserva #" + std::to_string(reserva->getId()) +
-                        " criada por " + dinheiro(reserva->getValorTotal()) + ".", true);
-    } catch (const std::invalid_argument& erro) {
-        mostrarMensagem(erro.what(), false);
-    } catch (const std::runtime_error& erro) {
-        mostrarMensagem(erro.what(), false);
+    const int id = sistema_.criarReserva(
+        cliente->getId(), quadra->getId(), campos_[7].value(), hora, duracao);
+    if (id < 0) {
+        mostrarMensagem(sistema_.getUltimoErro(), false);
+        return;
     }
+    std::string mensagem = "Reserva #" + std::to_string(id) + " criada por " +
+                           dinheiro(sistema_.buscarReserva(id)->getValorTotal()) + ".";
+    if (!sistema_.getUltimoAviso().empty()) {
+        mensagem += " " + sistema_.getUltimoAviso();
+    }
+    atualizarListas();
+    mostrarMensagem(mensagem, true);
 }
 
 void App::processarReserva(int acao) {
-    Reserva* reserva = buscarReserva(listaA_.selectedId());
+    const Reserva* reserva = buscarReserva(listaA_.selectedId());
     if (reserva == nullptr) {
         mostrarMensagem("Selecione uma reserva.", false);
         return;
     }
+    const int reservaId = reserva->getId();
     bool sucesso = false;
     std::string resultado;
     if (acao == 0) {
-        sucesso = sistema_.concluirReserva(*reserva);
+        sucesso = sistema_.concluirReserva(reservaId);
         resultado = "Reserva concluida.";
     } else if (acao == 1) {
-        sucesso = sistema_.registrarFalta(*reserva);
+        sucesso = sistema_.registrarFalta(reservaId);
         resultado = "Falta registrada.";
     } else {
-        sucesso = sistema_.cancelarReserva(*reserva);
-        resultado = "Reserva cancelada. Reembolso: " +
-                    dinheiro(reserva->getValorReembolso()) + ".";
+        const double reembolso = sistema_.cancelarReserva(reservaId);
+        sucesso = reembolso >= 0;
+        resultado = "Reserva cancelada. Reembolso: " + dinheiro(reembolso) + ".";
     }
     if (!sucesso) {
-        mostrarMensagem("A operacao nao se aplica a esta reserva ou data.", false);
+        mostrarMensagem(sistema_.getUltimoErro(), false);
         return;
+    }
+    if (!sistema_.getUltimoAviso().empty()) {
+        resultado += " " + sistema_.getUltimoAviso();
     }
     atualizarListas();
     mostrarMensagem(resultado, true);
@@ -596,13 +609,17 @@ void App::avaliarReserva() {
     const int id = sistema_.avaliarReserva(
         listaA_.selectedId(), nota, campos_[11].value());
     if (id < 0) {
-        mostrarMensagem("Nao foi possivel registrar a avaliacao.", false);
+        mostrarMensagem(sistema_.getUltimoErro(), false);
         return;
+    }
+    std::string mensagem = "Avaliacao registrada. ID: " + std::to_string(id) + ".";
+    if (!sistema_.getUltimoAviso().empty()) {
+        mensagem += " " + sistema_.getUltimoAviso();
     }
     campos_[10].clear();
     campos_[11].clear();
     atualizarListas();
-    mostrarMensagem("Avaliacao registrada. ID: " + std::to_string(id), true);
+    mostrarMensagem(mensagem, true);
 }
 
 void App::registrarManutencao() {
@@ -610,19 +627,23 @@ void App::registrarManutencao() {
     const int id = sistema_.registrarManutencao(
         quadraId, campos_[12].value(), campos_[13].value(), campos_[14].value());
     if (id < 0) {
-        mostrarMensagem("Verifique a quadra, as datas e o motivo da manutencao.", false);
+        mostrarMensagem(sistema_.getUltimoErro(), false);
         return;
+    }
+    std::string mensagem = "Manutencao registrada.";
+    if (!sistema_.getUltimoAviso().empty()) {
+        mensagem += " " + sistema_.getUltimoAviso();
     }
     campos_[12].clear();
     campos_[13].clear();
     campos_[14].clear();
     atualizarListas();
-    mostrarMensagem("Manutencao registrada; reservas do periodo foram processadas.", true);
+    mostrarMensagem(mensagem, true);
 }
 
 void App::encerrarManutencao() {
     if (!sistema_.encerrarManutencao(listaB_.selectedId())) {
-        mostrarMensagem("Selecione uma manutencao aberta.", false);
+        mostrarMensagem(sistema_.getUltimoErro(), false);
         return;
     }
     atualizarListas();
@@ -630,12 +651,10 @@ void App::encerrarManutencao() {
 }
 
 void App::alternarEstadoQuadra() {
-    Quadra* quadra = buscarQuadra(listaA_.selectedId());
-    if (quadra == nullptr) {
-        mostrarMensagem("Selecione uma quadra.", false);
+    if (!sistema_.alternarAtivaQuadra(listaA_.selectedId())) {
+        mostrarMensagem(sistema_.getUltimoErro(), false);
         return;
     }
-    quadra->setAtiva(!quadra->isAtiva());
     atualizarListas();
     mostrarMensagem("Estado da quadra atualizado.", true);
 }

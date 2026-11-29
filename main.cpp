@@ -1,17 +1,77 @@
-#include "models/cliente.hpp"
-#include "models/quadra.hpp"
-#include "models/reserva.hpp"
-#include "models/sistemagestao.hpp"
+#include "sistema/sistemagestao.hpp"
+#include "sistema/processadorLote.hpp"
 #include "enums/Categoria.hpp"
 #include "enums/TipoEstrategia.hpp"
+#include "enums/TipoPolitica.hpp"
+#include "enums/TipoQuadra.hpp"
 
 #include <cmath>
+#include <ctime>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <vector>
 
-int main() {
+namespace {
+
+// O sistema nao le o relogio sozinho: a interface de terminal copia a data e a hora
+// locais do computador para ele antes de cada operacao.
+void sincronizarRelogio(SistemaGestao& sistema) {
+    const std::time_t agora = std::time(nullptr);
+    const std::tm* local = std::localtime(&agora);
+    if (local == nullptr) {
+        return;
+    }
+    char data[11];
+    if (std::strftime(data, sizeof(data), "%Y-%m-%d", local) == 10) {
+        sistema.definirDataHoje(data);
+    }
+    sistema.definirHoraAgora(local->tm_hour);
+}
+
+std::string dinheiro(double valor) {
+    std::ostringstream texto;
+    texto << "R$ " << std::fixed << std::setprecision(2) << valor;
+    return texto.str();
+}
+
+void mostrarErro(const SistemaGestao& sistema) {
+    std::cout << sistema.getUltimoErro() << '\n';
+}
+
+void mostrarAviso(const SistemaGestao& sistema) {
+    if (!sistema.getUltimoAviso().empty()) {
+        std::cout << sistema.getUltimoAviso() << '\n';
+    }
+}
+
+// Modo headless (em lote): ./reservas_cli entrada.txt saida.txt
+int executarLote(const std::string& arquivoEntrada, const std::string& arquivoSaida) {
+    SistemaGestao sistema;
+    ProcessadorLote lote(sistema);
+    if (!lote.processar(arquivoEntrada, arquivoSaida)) {
+        std::cerr << lote.getErro() << '\n';
+        return 1;
+    }
+    std::cout << "Comandos executados: " << lote.getQtdComandos()
+              << " (com erro: " << lote.getQtdErros() << ")\n"
+              << "Log gravado em " << arquivoSaida << '\n';
+    return 0;
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    if (argc == 3) {
+        return executarLote(argv[1], argv[2]);
+    }
+    if (argc != 1) {
+        std::cerr << "Uso: " << argv[0] << "                    (menu interativo)\n"
+                  << "     " << argv[0] << " entrada.txt saida.txt  (modo em lote)\n";
+        return 1;
+    }
+
     SistemaGestao sistema;
     bool executando = true;
 
@@ -49,21 +109,11 @@ int main() {
         }
     };
 
-    auto nomeTipo = [](TipoQuadra tipo) {
-        switch (tipo) {
-            case FUTEBOL: return "Futebol";
-            case BASQUETE: return "Basquete";
-            case VOLEI: return "Volei";
-            case TENIS: return "Tenis";
-            case BEACH_TENNIS: return "Beach tennis";
-            case PADEL: return "Padel";
-            case HANDEBOL: return "Handebol";
-        }
-        return "Desconhecida";
-    };
-
     while (executando) {
+        sincronizarRelogio(sistema);
+
         std::cout << "\n=== Gerenciador de Reservas ===\n"
+                  << "Hoje: " << sistema.getDataHoje() << ", " << sistema.getHoraAgora() << "h\n"
                   << "1 - Cadastrar cliente\n"
                   << "2 - Cadastrar quadra\n"
                   << "3 - Criar reserva\n"
@@ -90,7 +140,11 @@ int main() {
                 break;
             }
             const int clienteId = sistema.cadastrarCliente(nome, email);
-            std::cout << "Cliente cadastrado. ID: " << clienteId << '\n';
+            if (clienteId < 0) {
+                mostrarErro(sistema);
+            } else {
+                std::cout << "Cliente cadastrado. ID: " << clienteId << '\n';
+            }
         } else if (opcao == 2) {
             std::string nome;
             std::string localizacao;
@@ -119,19 +173,22 @@ int main() {
                 break;
             }
 
-            const TipoQuadra tiposDisponiveis[] = {
-                FUTEBOL, BASQUETE, VOLEI, TENIS, BEACH_TENNIS, PADEL, HANDEBOL
+            const TipoQuadra tiposDisponiveis[Quadra::MAX_TIPOS] = {
+                TipoQuadra::Futebol, TipoQuadra::Basquete, TipoQuadra::Volei,
+                TipoQuadra::Tenis, TipoQuadra::BeachTennis, TipoQuadra::Padel,
+                TipoQuadra::Handebol
             };
-            std::vector<TipoQuadra> modalidades;
+            TipoQuadra modalidades[Quadra::MAX_TIPOS];
+            int qtdModalidades = 0;
             std::cout << "Modalidades:\n";
-            for (int i = 0; i < 7; ++i) {
-                std::cout << i + 1 << " - " << nomeTipo(tiposDisponiveis[i]) << '\n';
+            for (int i = 0; i < Quadra::MAX_TIPOS; ++i) {
+                std::cout << i + 1 << " - " << nomeTipoQuadra(tiposDisponiveis[i]) << '\n';
             }
             std::cout << "Informe 0 quando terminar.\n";
 
             while (true) {
                 int modalidade;
-                if (!lerInteiro("Escolha uma modalidade: ", 0, 7, modalidade)) {
+                if (!lerInteiro("Escolha uma modalidade: ", 0, Quadra::MAX_TIPOS, modalidade)) {
                     executando = false;
                     break;
                 }
@@ -140,20 +197,21 @@ int main() {
                 }
                 const TipoQuadra selecionada = tiposDisponiveis[modalidade - 1];
                 bool jaSelecionada = false;
-                for (TipoQuadra tipo : modalidades) {
-                    if (tipo == selecionada) {
+                for (int i = 0; i < qtdModalidades; ++i) {
+                    if (modalidades[i] == selecionada) {
                         jaSelecionada = true;
                         break;
                     }
                 }
                 if (!jaSelecionada) {
-                    modalidades.push_back(selecionada);
+                    modalidades[qtdModalidades] = selecionada;
+                    ++qtdModalidades;
                 }
             }
             if (!executando) {
                 break;
             }
-            if (modalidades.empty()) {
+            if (qtdModalidades == 0) {
                 std::cout << "Selecione ao menos uma modalidade; quadra nao cadastrada.\n";
                 continue;
             }
@@ -197,10 +255,16 @@ int main() {
             }
 
             const int quadraId = sistema.cadastrarQuadra(
-                nome, localizacao, modalidades, preco,
-                estrategiasDisponiveis[estrategia - 1],
-                categoriasDisponiveis[categoria - 1],
-                politicasDisponiveis[politica - 1]);
+                nome, localizacao, preco, categoriasDisponiveis[categoria - 1],
+                modalidades, qtdModalidades, politicasDisponiveis[politica - 1]);
+            if (quadraId < 0) {
+                mostrarErro(sistema);
+                continue;
+            }
+            // A estrategia de preco e definida depois que a quadra existe.
+            if (!sistema.definirEstrategiaQuadra(quadraId, estrategiasDisponiveis[estrategia - 1])) {
+                mostrarErro(sistema);
+            }
             std::cout << "Quadra cadastrada. ID: " << quadraId << '\n';
         } else if (opcao == 3) {
             if (sistema.getQtdClientes() == 0 || sistema.getQtdQuadras() == 0) {
@@ -224,7 +288,7 @@ int main() {
                 const Quadra* quadra = sistema.getQuadra(i);
                 std::cout << i + 1 << " - " << quadra->getNome()
                           << " | " << quadra->getLocalizacao()
-                          << " | R$ " << quadra->getPrecoHora() << "/hora\n";
+                          << " | " << dinheiro(quadra->getPrecoHora()) << "/hora\n";
             }
             int indiceQuadra;
             if (!lerInteiro("Numero da quadra: ", 1, sistema.getQtdQuadras(), indiceQuadra)) {
@@ -239,15 +303,15 @@ int main() {
                 !lerInteiro("Duracao em horas: ", 1, 24, duracao)) {
                 break;
             }
-            Cliente* cliente = sistema.getCliente(indiceCliente - 1);
-            Quadra* quadra = sistema.getQuadra(indiceQuadra - 1);
-            try {
-                Reserva* reserva = sistema.criarReserva(
-                    *cliente, *quadra, data, inicio, duracao);
-                std::cout << "Reserva criada. Valor total: R$ "
-                          << reserva->getValorTotal() << '\n';
-            } catch (const std::exception& erro) {
-                std::cout << "Nao foi possivel criar a reserva: " << erro.what() << '\n';
+            const int clienteId = sistema.getCliente(indiceCliente - 1)->getId();
+            const int quadraId = sistema.getQuadra(indiceQuadra - 1)->getId();
+            const int reservaId = sistema.criarReserva(clienteId, quadraId, data, inicio, duracao);
+            if (reservaId < 0) {
+                std::cout << "Nao foi possivel criar a reserva: " << sistema.getUltimoErro() << '\n';
+            } else {
+                std::cout << "Reserva criada. Valor total: "
+                          << dinheiro(sistema.buscarReserva(reservaId)->getValorTotal()) << '\n';
+                mostrarAviso(sistema);
             }
         } else if (opcao == 4) {
             std::cout << "\nClientes cadastrados:\n";
@@ -257,7 +321,17 @@ int main() {
             for (int i = 0; i < sistema.getQtdClientes(); ++i) {
                 const Cliente* cliente = sistema.getCliente(i);
                 std::cout << cliente->getId() << " - " << cliente->getNome()
-                          << " (" << cliente->getEmail() << ")\n";
+                          << " (" << cliente->getEmail() << ")";
+                if (cliente->getFaltas() > 0) {
+                    std::cout << " | Faltas: " << cliente->getFaltas();
+                }
+                if (cliente->getDescontoProximaReserva() > 0) {
+                    std::cout << " | Cupom: " << cliente->getDescontoProximaReserva() << "%";
+                }
+                if (cliente->estaBloqueado()) {
+                    std::cout << " | BLOQUEADO";
+                }
+                std::cout << '\n';
             }
 
             std::cout << "\nQuadras cadastradas:\n";
@@ -268,66 +342,60 @@ int main() {
                 const Quadra* quadra = sistema.getQuadra(i);
                 std::cout << quadra->getId() << " - " << quadra->getNome()
                           << " | Local: " << quadra->getLocalizacao()
-                          << " | Preco/hora: R$ " << quadra->getPrecoHora()
+                          << " | Preco/hora: " << dinheiro(quadra->getPrecoHora())
                           << " | Categoria: " << quadra->getCategoria()
-                          << " | Estrategia: " << quadra->getNomeEstrategiaPreco()
-                          << " | Politica: "
-                          << quadra->getPoliticaCancelamento()->getNome()
+                          << " | Estrategia: " << quadra->getEstrategia()->getNome()
+                          << " | Politica: " << quadra->getPolitica()->getNome()
                           << " | Status: " << (quadra->isAtiva() ? "Ativa" : "Inativa")
                           << (sistema.quadraEmManutencao(quadra->getId())
                                   ? " | Em manutencao" : "")
                           << (sistema.quadraEmDestaque(quadra->getId())
                                   ? " | Em destaque" : "")
-                          << " | Modalidades: ";
-                const auto modalidades = quadra->getTipos();
-                for (std::size_t i = 0; i < modalidades.size(); ++i) {
-                    if (i > 0) {
-                        std::cout << ", ";
-                    }
-                    std::cout << nomeTipo(modalidades[i]);
-                }
-                std::cout << '\n';
+                          << " | Modalidades: " << quadra->tiposComoTexto() << '\n';
             }
         } else if (opcao == 9) {
-            const auto reservas = sistema.listarReservasConcluidas();
-            if (reservas.empty()) {
-                std::cout << "Nao ha reservas concluidas para avaliar.\n";
-                continue;
-            }
-
-            std::cout << "\nReservas concluidas:\n";
-            for (std::size_t i = 0; i < reservas.size(); ++i) {
-                const Reserva* reserva = reservas[i];
-                std::cout << i + 1 << " - Cliente: " << reserva->getCliente()->getNome()
+            // Reservas concluidas que ainda nao foram avaliadas.
+            std::vector<int> reservasIds;
+            std::cout << "\nReservas concluidas sem avaliacao:\n";
+            for (int i = 0; i < sistema.getQtdReservas(); ++i) {
+                const Reserva* reserva = sistema.getReserva(i);
+                if (reserva->getStatus() != StatusReserva::Concluida || reserva->foiAvaliada()) {
+                    continue;
+                }
+                reservasIds.push_back(reserva->getId());
+                std::cout << reservasIds.size()
+                          << " - Cliente: " << reserva->getCliente()->getNome()
                           << " | Quadra: " << reserva->getQuadra()->getNome()
                           << " | Data: " << reserva->getDataReserva()
-                          << " | Valor: R$ " << reserva->getValorTotal() << '\n';
+                          << " | Valor: " << dinheiro(reserva->getValorTotal()) << '\n';
+            }
+            if (reservasIds.empty()) {
+                std::cout << "Nao ha reservas concluidas para avaliar.\n";
+                continue;
             }
 
             int indiceReserva;
             int nota;
             std::string comentario;
             if (!lerInteiro("Numero da reserva: ", 1,
-                            static_cast<int>(reservas.size()), indiceReserva) ||
+                            static_cast<int>(reservasIds.size()), indiceReserva) ||
                 !lerInteiro("Nota (1-5): ", 1, 5, nota) ||
                 !lerTexto("Comentario: ", comentario)) {
                 break;
             }
-            Reserva* reserva = reservas[indiceReserva - 1];
-            const int avaliacaoId = sistema.avaliarReserva(
-                reserva->getId(), nota, comentario);
+            const int reservaId = reservasIds[indiceReserva - 1];
+            const int avaliacaoId = sistema.avaliarReserva(reservaId, nota, comentario);
             if (avaliacaoId < 0) {
-                std::cout << "A avaliacao nao pode ser registrada.\n";
+                std::cout << "A avaliacao nao pode ser registrada: "
+                          << sistema.getUltimoErro() << '\n';
                 continue;
             }
+            const int quadraId = sistema.buscarReserva(reservaId)->getQuadra()->getId();
             std::cout << "Avaliacao registrada. Media da quadra: "
-                      << sistema.mediaDaQuadra(reserva->getQuadra()->getId()) << '\n';
-            if (nota <= 2) {
-                std::cout << "Cliente recebeu cupom de 15% para a proxima reserva.\n";
-                if (!reserva->getQuadra()->isAtiva()) {
-                    std::cout << "A quadra foi desativada para revisao.\n";
-                }
-            }
+                      << std::fixed << std::setprecision(2)
+                      << sistema.mediaDaQuadra(quadraId) << '\n';
+            std::cout.unsetf(std::ios::floatfield);
+            mostrarAviso(sistema);
         } else if (opcao == 10) {
             if (sistema.getQtdQuadras() == 0) {
                 std::cout << "Cadastre uma quadra antes de registrar manutencao.\n";
@@ -352,9 +420,10 @@ int main() {
             const int manutencaoId = sistema.registrarManutencao(
                 quadraId, dataInicio, dataFim, motivo);
             if (manutencaoId < 0) {
-                std::cout << "Dados invalidos; manutencao nao registrada.\n";
+                std::cout << "Manutencao nao registrada: " << sistema.getUltimoErro() << '\n';
             } else {
                 std::cout << "Manutencao registrada com sucesso.\n";
+                mostrarAviso(sistema);
             }
         } else if (opcao == 11) {
             std::vector<int> manutencoesAbertas;
@@ -380,58 +449,62 @@ int main() {
                             indiceManutencao)) {
                 break;
             }
-            if (sistema.encerrarManutencao(
-                    manutencoesAbertas[indiceManutencao - 1])) {
+            if (sistema.encerrarManutencao(manutencoesAbertas[indiceManutencao - 1])) {
                 std::cout << "Manutencao encerrada.\n";
             } else {
-                std::cout << "Manutencao nao encontrada ou ja encerrada.\n";
+                mostrarErro(sistema);
             }
         } else if (opcao >= 5 && opcao <= 8) {
-            const auto reservas = sistema.listarReservasAtivas();
-            if (reservas.empty()) {
+            // Lista as reservas ativas (confirmadas) e guarda os ids na ordem mostrada.
+            std::vector<int> reservasIds;
+            for (int i = 0; i < sistema.contarReservasAtivas(); ++i) {
+                reservasIds.push_back(sistema.getReservaAtiva(i)->getId());
+            }
+            if (reservasIds.empty()) {
                 std::cout << "Nao ha reservas ativas.\n";
                 continue;
             }
 
             std::cout << "\nReservas ativas:\n";
-            for (std::size_t i = 0; i < reservas.size(); ++i) {
-                const Reserva* reserva = reservas[i];
+            for (std::size_t i = 0; i < reservasIds.size(); ++i) {
+                const Reserva* reserva = sistema.buscarReserva(reservasIds[i]);
                 std::cout << i + 1 << " - Cliente: " << reserva->getCliente()->getNome()
                           << " | Quadra: " << reserva->getQuadra()->getNome()
                           << " | Data: " << reserva->getDataReserva()
                           << " | Inicio: " << reserva->getHorarioInicio() << "h"
                           << " | Duracao: " << reserva->getDuracaoHoras() << "h"
-                          << " | Valor: R$ " << reserva->getValorTotal() << '\n';
+                          << " | Valor: " << dinheiro(reserva->getValorTotal()) << '\n';
             }
 
             if (opcao >= 6) {
                 int indiceReserva;
                 if (!lerInteiro("Numero da reserva: ", 1,
-                                static_cast<int>(reservas.size()), indiceReserva)) {
+                                static_cast<int>(reservasIds.size()), indiceReserva)) {
                     break;
                 }
-                Reserva& selecionada = *reservas[indiceReserva - 1];
+                const int reservaId = reservasIds[indiceReserva - 1];
                 if (opcao == 6) {
-                    if (sistema.cancelarReserva(selecionada)) {
-                        std::cout << "Reserva cancelada. Reembolso: R$ "
-                                  << selecionada.getValorReembolso() << '\n';
+                    const double reembolso = sistema.cancelarReserva(reservaId);
+                    if (reembolso < 0) {
+                        std::cout << "A reserva nao pode ser cancelada: "
+                                  << sistema.getUltimoErro() << '\n';
                     } else {
-                        std::cout << "A reserva nao pode ser cancelada.\n";
+                        std::cout << "Reserva cancelada. Reembolso: " << dinheiro(reembolso) << '\n';
+                        mostrarAviso(sistema);
                     }
                 } else if (opcao == 7) {
-                    if (sistema.concluirReserva(selecionada)) {
+                    if (sistema.concluirReserva(reservaId)) {
                         std::cout << "Reserva concluida.\n";
                     } else {
-                        std::cout << "A reserva ainda nao comecou ou nao esta confirmada.\n";
+                        std::cout << "A reserva nao pode ser concluida: "
+                                  << sistema.getUltimoErro() << '\n';
                     }
-                } else if (sistema.registrarFalta(selecionada)) {
-                    std::cout << "Falta registrada. Total de faltas do cliente: "
-                              << selecionada.getCliente()->getFaltas() << '\n';
-                    if (selecionada.getCliente()->estaBloqueado()) {
-                        std::cout << "Cliente bloqueado por faltas sem aviso.\n";
-                    }
+                } else if (sistema.registrarFalta(reservaId)) {
+                    std::cout << "Falta registrada.\n";
+                    mostrarAviso(sistema);
                 } else {
-                    std::cout << "A falta nao pode ser registrada antes do inicio da reserva.\n";
+                    std::cout << "A falta nao pode ser registrada: "
+                              << sistema.getUltimoErro() << '\n';
                 }
             }
         }
