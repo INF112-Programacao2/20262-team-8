@@ -262,6 +262,9 @@ bool ProcessadorLote::executarComando(const std::string& linha, std::string& res
             return false;
         }
         std::string comentario = (n >= 4) ? c[3] : "";
+        for (int i = 4; i < n; i++) {
+            comentario += ";" + c[i];
+        }
         int avaliacao = sistema_.avaliarReserva(id, nota, comentario);
         ok = avaliacao >= 0;
         resultado = ok ? "Avaliacao registrada (id=" + std::to_string(avaliacao) + ")" : sistema_.getUltimoErro();

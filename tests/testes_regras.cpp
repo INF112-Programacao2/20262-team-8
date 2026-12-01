@@ -6,14 +6,56 @@
 #include "enums/TipoEstrategia.hpp"
 #include "enums/TipoPolitica.hpp"
 #include "enums/TipoQuadra.hpp"
+#include "sistema/processadorLote.hpp"
 
 #include <cassert>
 #include <cmath>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 namespace {
 
 const TipoQuadra TIPOS_FUTEBOL[] = {TipoQuadra::Futebol};
+
+class DiretorioTemporario {
+public:
+    DiretorioTemporario() {
+        const auto identificador =
+            std::chrono::steady_clock::now().time_since_epoch().count();
+        caminho_ = std::filesystem::temp_directory_path() /
+                   ("reservas-testes-cli-" + std::to_string(identificador));
+        std::filesystem::create_directories(caminho_);
+    }
+
+    ~DiretorioTemporario() {
+        std::error_code erro;
+        std::filesystem::remove_all(caminho_, erro);
+    }
+
+    std::filesystem::path arquivo(const std::string& nome) const {
+        return caminho_ / nome;
+    }
+
+private:
+    std::filesystem::path caminho_;
+};
+
+void gravarArquivo(const std::filesystem::path& caminho, const std::string& conteudo) {
+    std::ofstream arquivo(caminho);
+    assert(arquivo.is_open());
+    arquivo << conteudo;
+    assert(arquivo.good());
+}
+
+std::string lerArquivo(const std::filesystem::path& caminho) {
+    std::ifstream arquivo(caminho);
+    assert(arquivo.is_open());
+    return std::string(std::istreambuf_iterator<char>(arquivo),
+                       std::istreambuf_iterator<char>());
+}
 
 // A fachada nao lanca excecoes: quando algo da errado devolve -1 e guarda a mensagem
 // em getUltimoErro(). Este apoio confere as duas coisas.
@@ -432,6 +474,97 @@ void testaManutencaoCancelaReservasEBloqueiaPeriodo() {
     assert(ana->getDescontoProximaReserva() == 0);
 }
 
+void testaCliEmLoteExecutaFluxoDeReservaEAvaliacao() {
+    DiretorioTemporario temporario;
+    SistemaGestao sistema;
+    assert(sistema.definirDataHoje("2027-01-01"));
+    assert(sistema.definirHoraAgora(0));
+    const int clienteId = sistema.cadastrarCliente("Ana", "ana@example.com");
+    const int quadraId = sistema.cadastrarQuadra(
+        "Principal", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
+    const int reservaSementeId = sistema.criarReserva(
+        clienteId, quadraId, "2027-01-02", 8, 1);
+    assert(clienteId > 0 && quadraId > 0 && reservaSementeId > 0);
+
+    const int reservaLoteId = reservaSementeId + 1;
+    const std::string comandos =
+        "# Linhas vazias e comentarios nao contam como comandos.\n"
+        "\n"
+        "HOJE;2027-01-02\n"
+        "HORA;0\n"
+        "RESERVA;" + std::to_string(clienteId) + ";" + std::to_string(quadraId) +
+        ";2027-01-02;10;2\n"
+        "HORA;10\n"
+        "CONCLUIR;" + std::to_string(reservaLoteId) + "\n"
+        "AVALIAR;" + std::to_string(reservaLoteId) + ";5;Quadra limpa;excelente\n";
+    const auto entrada = temporario.arquivo("comandos.txt");
+    const auto saida = temporario.arquivo("resultado.txt");
+    gravarArquivo(entrada, comandos);
+
+    ProcessadorLote lote(sistema);
+    assert(lote.processar(entrada.string(), saida.string()));
+    assert(lote.getQtdComandos() == 6);
+    assert(lote.getQtdErros() == 0);
+
+    const Reserva* reserva = sistema.buscarReserva(reservaLoteId);
+    assert(reserva != nullptr);
+    assert(reserva->getStatus() == StatusReserva::Concluida);
+    assert(sistema.getQtdAvaliacoes() == 1);
+    assert(sistema.getAvaliacao(0)->getReservaId() == reservaLoteId);
+    assert(sistema.getAvaliacao(0)->getComentario() == "Quadra limpa;excelente");
+
+    const std::string log = lerArquivo(saida);
+    assert(log.find("=== LOG DA SIMULACAO EM LOTE ===") != std::string::npos);
+    assert(log.find("Comandos executados: 6") != std::string::npos);
+    assert(log.find("Comandos com erro:   0") != std::string::npos);
+    assert(log.find("Avaliacao registrada") != std::string::npos);
+}
+
+void testaCliEmLoteContinuaAposComandosInvalidos() {
+    DiretorioTemporario temporario;
+    SistemaGestao sistema;
+    const auto entrada = temporario.arquivo("comandos-invalidos.txt");
+    const auto saida = temporario.arquivo("resultado.txt");
+    gravarArquivo(entrada,
+                  "COMANDO_INEXISTENTE\n"
+                  "CLIENTE;;email@example.com\n"
+                  "CLIENTE;Bruno;bruno@example.com\n"
+                  "HOJE;2027-01-01\n");
+
+    ProcessadorLote lote(sistema);
+    assert(lote.processar(entrada.string(), saida.string()));
+    assert(lote.getQtdComandos() == 4);
+    assert(lote.getQtdErros() == 2);
+    assert(sistema.getQtdClientes() == 1);
+    assert(sistema.getCliente(0)->getNome() == "Bruno");
+
+    const std::string log = lerArquivo(saida);
+    assert(log.find("[linha 1] COMANDO_INEXISTENTE") != std::string::npos);
+    assert(log.find("[linha 3] CLIENTE;Bruno;bruno@example.com") != std::string::npos);
+    assert(log.find("Comandos executados: 4") != std::string::npos);
+    assert(log.find("Comandos com erro:   2") != std::string::npos);
+}
+
+void testaCliEmLoteInformaFalhasDeArquivos() {
+    DiretorioTemporario temporario;
+    SistemaGestao sistema;
+    ProcessadorLote lote(sistema);
+
+    const auto entradaInexistente = temporario.arquivo("nao-existe.txt");
+    const auto saida = temporario.arquivo("resultado.txt");
+    assert(!lote.processar(entradaInexistente.string(), saida.string()));
+    assert(!lote.getErro().empty());
+    assert(lote.getErro().find("entrada") != std::string::npos);
+
+    const auto entrada = temporario.arquivo("comandos.txt");
+    gravarArquivo(entrada, "HOJE;2027-01-01\n");
+    const auto pastaInexistente = temporario.arquivo("pasta-inexistente");
+    const auto saidaInvalida = pastaInexistente / "resultado.txt";
+    assert(!lote.processar(entrada.string(), saidaInvalida.string()));
+    assert(!lote.getErro().empty());
+    assert(lote.getErro().find("gravar") != std::string::npos);
+}
+
 } // namespace
 
 int main() {
@@ -445,4 +578,7 @@ int main() {
     testaFaltasBloqueiamCliente();
     testaAvaliacoesEReclamacoes();
     testaManutencaoCancelaReservasEBloqueiaPeriodo();
+    testaCliEmLoteExecutaFluxoDeReservaEAvaliacao();
+    testaCliEmLoteContinuaAposComandosInvalidos();
+    testaCliEmLoteInformaFalhasDeArquivos();
 }
