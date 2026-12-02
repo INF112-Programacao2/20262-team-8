@@ -1,828 +1,1063 @@
 #include "gui/app.hpp"
 
-#include <algorithm>
-#include <cmath>
-#include <ctime>
-#include <iomanip>
-#include <limits>
-#include <optional>
-#include <sstream>
-#include <stdexcept>
-#include <utility>
+using namespace ui;
 
+// ===================================================== funções de apoio ====
 namespace {
 
-constexpr unsigned larguraJanela = 1200;
-constexpr unsigned alturaJanela = 760;
-constexpr float larguraLateral = 215.f;
-constexpr float alturaLinha = 31.f;
+const unsigned LARGURA_JANELA = 1100;
+const unsigned ALTURA_JANELA = 680;
+const float LARGURA_LATERAL = 210.f;
 
-const char* nomesTelas[] = {
-    "Clientes", "Quadras", "Nova reserva", "Reservas", "Avaliacoes", "Manutencao"
-};
-const char* nomesCategorias[] = {"Simples", "Coberta", "Iluminada", "Premium"};
-const char* nomesPoliticas[] = {"Flexivel", "Moderada", "Rigida"};
-const char* nomesEstrategias[] = {"Padrao", "Mensalista (-15%)", "Horario de pico (+20%)"};
-const char* nomesModalidades[] = {
-    "Futebol", "Basquete", "Volei", "Tenis", "Beach tennis", "Padel", "Handebol"
-};
-
+// 205.15 -> "R$ 205,15"
 std::string dinheiro(double valor) {
-    std::ostringstream texto;
-    texto << "R$ " << std::fixed << std::setprecision(2) << valor;
-    return texto.str();
+    long centavosTotal = (long)(valor * 100 + 0.5);
+    long reais = centavosTotal / 100;
+    long centavos = centavosTotal % 100;
+    std::string texto = "R$ " + std::to_string(reais) + ",";
+    if (centavos < 10) {
+        texto += "0";
+    }
+    texto += std::to_string(centavos);
+    return texto;
 }
 
+// 18 -> "18:00"
 std::string horaTexto(int hora) {
-    std::ostringstream texto;
-    texto << std::setfill('0') << std::setw(2) << hora << ":00";
-    return texto.str();
-}
-
-ui::Box menuBox(int indice) {
-    return {15.f, 106.f + static_cast<float>(indice) * 51.f, 185.f, 42.f};
-}
-
-// getCategoria() devolve a descricao completa ("Coberta (+15%)"); na lista basta o nome.
-std::string nomeCurtoCategoria(const std::string& categoria) {
-    return categoria.substr(0, categoria.find(" ("));
-}
-
-// O sistema nao le o relogio sozinho: ao abrir a janela copiamos a data e a hora locais
-// do computador para ele (depois os campos da lateral permitem ajustar).
-void sincronizarRelogio(SistemaGestao& sistema) {
-    const std::time_t agora = std::time(nullptr);
-    const std::tm* local = std::localtime(&agora);
-    if (local == nullptr) {
-        return;
+    std::string texto = "";
+    if (hora < 10) {
+        texto += "0";
     }
-    char data[11];
-    if (std::strftime(data, sizeof(data), "%Y-%m-%d", local) == 10) {
-        sistema.definirDataHoje(data);
-    }
-    sistema.definirHoraAgora(local->tm_hour);
+    texto += std::to_string(hora) + ":00";
+    return texto;
 }
 
-bool parsePreco(std::string texto, double& preco) {
-    std::replace(texto.begin(), texto.end(), ',', '.');
-    std::istringstream entrada(texto);
-    char extra = '\0';
-    if (!(entrada >> preco) || (entrada >> extra) || !std::isfinite(preco) || preco <= 0) {
+// 4.5 -> "4,5"
+std::string decimalTexto(double valor) {
+    int decimos = (int)(valor * 10 + 0.5);
+    return std::to_string(decimos / 10) + "," + std::to_string(decimos % 10);
+}
+
+// "nota 4,5 (3)" ou "sem avaliações"
+std::string notaDaQuadra(const SistemaGestao& sistema, int quadraId) {
+    int quantidade = sistema.contarAvaliacoesDaQuadra(quadraId);
+    if (quantidade == 0) {
+        return "sem avaliações";
+    }
+    return "nota " + decimalTexto(sistema.mediaDaQuadra(quadraId)) + " (" +
+           std::to_string(quantidade) + ")";
+}
+
+// Etiquetas que aparecem ao lado do nome da quadra.
+std::string etiquetasDaQuadra(const SistemaGestao& sistema, const Quadra* quadra) {
+    std::string etiquetas = "";
+    if (sistema.quadraEmDestaque(quadra->getId())) {
+        etiquetas += "  [DESTAQUE]";
+    }
+    if (sistema.quadraEmManutencao(quadra->getId())) {
+        etiquetas += "  [MANUTENÇÃO]";
+    }
+    if (!quadra->isAtiva()) {
+        etiquetas += "  [INATIVA]";
+    }
+    return etiquetas;
+}
+
+// Converte "12" em 12. Devolve false se o texto estiver vazio ou tiver algo que não é dígito.
+bool lerInteiro(const std::string& texto, int& resultado) {
+    if (texto.empty() || texto.size() > 9) {
         return false;
     }
+    int valor = 0;
+    for (int i = 0; i < (int)texto.size(); i++) {
+        if (texto[i] < '0' || texto[i] > '9') {
+            return false;
+        }
+        valor = valor * 10 + (texto[i] - '0');
+    }
+    resultado = valor;
     return true;
+}
+
+// Converte "80,50" ou "80.50" em 80.5. Devolve false se for inválido ou menor/igual a zero.
+bool lerPreco(const std::string& texto, double& resultado) {
+    double parteInteira = 0;
+    double parteDecimal = 0;
+    double escala = 1;
+    bool depoisDaVirgula = false;
+    bool temDigito = false;
+
+    for (int i = 0; i < (int)texto.size(); i++) {
+        char c = texto[i];
+        if (c >= '0' && c <= '9') {
+            temDigito = true;
+            if (!depoisDaVirgula) {
+                parteInteira = parteInteira * 10 + (c - '0');
+            } else {
+                escala = escala / 10;
+                parteDecimal = parteDecimal + (c - '0') * escala;
+            }
+        } else if (c == '.' || c == ',') {
+            if (depoisDaVirgula) {
+                return false;  // duas vírgulas
+            }
+            depoisDaVirgula = true;
+        } else {
+            return false;
+        }
+    }
+
+    resultado = parteInteira + parteDecimal;
+    return temDigito && resultado > 0;
+}
+
+// Divide um texto longo em duas linhas (quebrando em um espaço).
+// Devolve a primeira linha e coloca o que sobrou em "resto".
+std::string primeiraLinha(const std::string& texto, float larguraMax, std::string& resto) {
+    resto = "";
+    if (largura(sfStr(texto), 16) <= larguraMax) {
+        return texto;
+    }
+    int corte = -1;
+    for (int i = 0; i < (int)texto.size(); i++) {
+        if (texto[i] == ' ') {
+            if (largura(sfStr(texto.substr(0, i)), 16) <= larguraMax) {
+                corte = i;
+            } else {
+                break;
+            }
+        }
+    }
+    if (corte == -1) {
+        return texto;  // sem espaço para quebrar: o ajustar() corta com "..."
+    }
+    resto = texto.substr(corte + 1);
+    return texto.substr(0, corte);
 }
 
 }  // namespace
 
+// ============================================================ construtor ====
 App::App()
-    : janela_(sf::VideoMode({larguraJanela, alturaJanela}),
-              "Gerenciador de Reservas", sf::Style::Titlebar | sf::Style::Close),
+    : janela_(sf::VideoMode({LARGURA_JANELA, ALTURA_JANELA}), "Gerenciador de Reservas de Quadras",
+              sf::Style::Titlebar | sf::Style::Close),
       tela_(Tela::Clientes),
-      campos_{{
-          ui::TextField({15, 528, 185, 34}, "AAAA-MM-DD", 10),
-          ui::TextField({15, 594, 78, 34}, "0-23", 2),
-          ui::TextField({250, 130, 300, 38}, "Nome completo", 80),
-          ui::TextField({250, 205, 300, 38}, "email@exemplo.com", 100),
-          ui::TextField({250, 105, 320, 36}, "Nome da quadra", 60),
-          ui::TextField({250, 160, 320, 36}, "Localizacao", 60),
-          ui::TextField({250, 215, 130, 36}, "Preco por hora", 12),
-          ui::TextField({250, 395, 180, 36}, "AAAA-MM-DD", 10),
-          ui::TextField({450, 395, 90, 36}, "Inicio", 2),
-          ui::TextField({560, 395, 90, 36}, "Duracao", 2),
-          ui::TextField({250, 410, 80, 36}, "1-5", 1),
-          ui::TextField({350, 410, 420, 36}, "Comentario (opcional)", 100),
-          ui::TextField({250, 370, 180, 36}, "Data inicial", 10),
-          ui::TextField({450, 370, 180, 36}, "Data final", 10),
-          ui::TextField({650, 370, 430, 36}, "Motivo da manutencao", 100)
-      }},
-      listaA_({600, 100, 480, 500}, "Nenhum item cadastrado."),
-      listaB_({660, 100, 420, 220}, "Nenhum item cadastrado."),
-      modalidades_{false, false, false, false, false, false, false},
-      categoria_(0), politica_(0), estrategia_(0), campoFocado_(-1),
-      mensagem_("Cadastre clientes e quadras para comecar."), mensagemSucesso_(true) {
+
+      // Barra lateral: um botão para cada tela e o campo "data de hoje"
+      menu_{Button(Box{15, 110, 180, 44}, "Clientes", cor::painel, cor::borda),
+            Button(Box{15, 162, 180, 44}, "Quadras", cor::painel, cor::borda),
+            Button(Box{15, 214, 180, 44}, "Nova reserva", cor::painel, cor::borda),
+            Button(Box{15, 266, 180, 44}, "Reservas", cor::painel, cor::borda),
+            Button(Box{15, 318, 180, 44}, "Avaliações", cor::painel, cor::borda),
+            Button(Box{15, 370, 180, 44}, "Manutenção", cor::painel, cor::borda)},
+      hojeCampo_({15, 462, 180, 34}, "AAAA-MM-DD", TextField::Filtro::Data, 10),
+      horaCampo_({15, 526, 80, 34}, "hh", TextField::Filtro::Inteiro, 2),
+
+      // Tela de clientes
+      cNome_({250, 150, 300, 38}, "Nome completo"),
+      cEmail_({250, 225, 300, 38}, "email@exemplo.com"),
+      cBotao_({250, 285, 300, 42}, "Cadastrar cliente"),
+      cDesbloquear_({590, 565, 490, 42}, "Desbloquear cliente selecionado", cor::selecao,
+                    sf::Color(66, 130, 190)),
+      cLista_({590, 80, 490, 470}, "Nenhum cliente cadastrado."),
+      cReservas_({230, 418, 340, 188}, "Sem reservas (selecione um cliente)."),
+
+      // Tela de quadras
+      qNome_({250, 124, 300, 32}, "Nome da quadra"),
+      qPreco_({250, 178, 140, 32}, "ex: 80,00", TextField::Filtro::Decimal, 10),
+      qLocal_({400, 178, 150, 32}, "Ex: Bloco A", TextField::Filtro::Livre, 30),
+      qCategorias_{Checkbox(sf::Vector2f(250, 236), "Simples", true),
+                   Checkbox(sf::Vector2f(250, 258), "Coberta (+15%)", true),
+                   Checkbox(sf::Vector2f(250, 280), "Iluminada (+R$ 10/h após 18h)", true),
+                   Checkbox(sf::Vector2f(250, 302), "Premium (coberta + iluminada)", true)},
+      qPoliticas_{Checkbox(sf::Vector2f(250, 348), "Flexível (100% até 1 dia antes)", true),
+                  Checkbox(sf::Vector2f(250, 370), "Moderada (100% até 3 dias antes)", true),
+                  Checkbox(sf::Vector2f(250, 392), "Rígida (50% até 7 dias antes)", true)},
+      qModalidades_{Checkbox(sf::Vector2f(250, 438), "Futebol", false, 140),
+                    Checkbox(sf::Vector2f(250, 460), "Basquete", false, 140),
+                    Checkbox(sf::Vector2f(250, 482), "Vôlei", false, 140),
+                    Checkbox(sf::Vector2f(250, 504), "Tênis", false, 140),
+                    Checkbox(sf::Vector2f(400, 438), "Beach tennis", false, 150),
+                    Checkbox(sf::Vector2f(400, 460), "Padel", false, 150),
+                    Checkbox(sf::Vector2f(400, 482), "Handebol", false, 150)},
+      qEstrategias_{Checkbox(sf::Vector2f(590, 506), "Padrão", true, 100),
+                    Checkbox(sf::Vector2f(700, 506), "Mensalista (-15%)", true, 160),
+                    Checkbox(sf::Vector2f(870, 506), "Horário de pico (+20%)", true, 200)},
+      qBotao_({250, 558, 300, 38}, "Cadastrar quadra"),
+      qAlternar_({840, 558, 240, 38}, "Ativar / inativar quadra", cor::selecao,
+                 sf::Color(66, 130, 190)),
+      qAplicar_({590, 558, 240, 38}, "Aplicar estratégia", cor::selecao,
+                sf::Color(66, 130, 190)),
+      qLista_({590, 80, 490, 300}, "Nenhuma quadra cadastrada."),
+
+      // Tela de nova reserva
+      rClientes_({230, 110, 410, 200}, "Cadastre um cliente primeiro."),
+      rQuadras_({660, 110, 420, 200}, "Cadastre uma quadra primeiro."),
+      rData_({230, 370, 170, 38}, "AAAA-MM-DD", TextField::Filtro::Data, 10),
+      rHora_({420, 370, 120, 38}, "0 a 23", TextField::Filtro::Inteiro, 2),
+      rDuracao_({560, 370, 120, 38}, "horas", TextField::Filtro::Inteiro, 2),
+      rBotao_({230, 440, 220, 46}, "Criar reserva"),
+
+      // Tela de reservas
+      vLista_({230, 80, 850, 470}, "Nenhuma reserva ainda."),
+      vConcluir_({230, 565, 200, 42}, "Concluir reserva"),
+      vFalta_({445, 565, 200, 42}, "Registrar falta", cor::aviso, cor::avisoHover),
+      vCancelar_({660, 565, 200, 42}, "Cancelar reserva", cor::perigo, cor::perigoHover),
+
+      // Tela de avaliações
+      aReservas_({230, 110, 410, 170}, "Nenhuma reserva concluída esperando avaliação."),
+      aLista_({660, 110, 420, 170}, "Nenhuma avaliação ainda."),
+      aQuadras_({230, 410, 850, 170}, "Nenhuma quadra cadastrada."),
+      aNota_({230, 325, 110, 38}, "nota 1-5", TextField::Filtro::Inteiro, 1),
+      aComentario_({355, 325, 400, 38}, "Comentário (opcional)", TextField::Filtro::Livre, 80),
+      aBotao_({775, 325, 305, 38}, "Enviar avaliação"),
+
+      // Tela de manutenção
+      mQuadras_({230, 110, 410, 200}, "Cadastre uma quadra primeiro."),
+      mLista_({660, 110, 420, 200}, "Nenhuma manutenção registrada."),
+      mInicio_({230, 350, 170, 38}, "Início AAAA-MM-DD", TextField::Filtro::Data, 10),
+      mFim_({420, 350, 170, 38}, "Fim AAAA-MM-DD", TextField::Filtro::Data, 10),
+      mMotivo_({610, 350, 470, 38}, "Motivo (ex: piso quebrado)", TextField::Filtro::Livre, 60),
+      mBotao_({230, 410, 260, 44}, "Registrar manutenção", cor::perigo, cor::perigoHover),
+      mEncerrar_({510, 410, 340, 44}, "Encerrar manutenção selecionada", cor::selecao,
+                 sf::Color(66, 130, 190)),
+
+      msgOk_(true) {
     janela_.setFramerateLimit(60);
-
-    const std::string fontes[] = {
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-        "C:/Windows/Fonts/segoeui.ttf",
-        "assets/fonte.ttf"
-    };
-    bool carregouFonte = false;
-    for (const std::string& caminho : fontes) {
-        if (fonte_.openFromFile(caminho)) {
-            carregouFonte = true;
-            break;
-        }
-    }
-    if (!carregouFonte) {
-        throw std::runtime_error(
-            "Nenhuma fonte encontrada; instale uma fonte DejaVu/Liberation ou use assets/fonte.ttf.");
-    }
-
-    sincronizarRelogio(sistema_);
-    campos_[0].setValue(sistema_.getDataHoje());
-    campos_[1].setValue(std::to_string(sistema_.getHoraAgora()));
+    qCategorias_[0].marcado = true;  // começa em "Simples"
+    qPoliticas_[0].marcado = true;   // e política "Flexível"
+    qEstrategias_[0].marcado = true;  // estratégia de preço "Padrão"
+    hojeCampo_.definir(sistema_.getDataHoje());
+    horaCampo_.definir(std::to_string(sistema_.getHoraAgora()));
     atualizarListas();
 }
 
-int App::executar() {
+// ============================================================ ciclo principal ====
+void App::executar() {
     while (janela_.isOpen()) {
-        while (const std::optional<sf::Event> evento = janela_.pollEvent()) {
+        while (auto evento = janela_.pollEvent()) {
             if (evento->is<sf::Event::Closed>()) {
                 janela_.close();
             } else {
                 tratarEvento(*evento);
             }
         }
-        atualizarRelogio();
         desenhar();
+    }
+}
+
+int App::camposDaTela(TextField* campos[]) {
+    if (tela_ == Tela::Clientes) {
+        campos[0] = &cNome_;
+        campos[1] = &cEmail_;
+        return 2;
+    }
+    if (tela_ == Tela::Quadras) {
+        campos[0] = &qNome_;
+        campos[1] = &qPreco_;
+        campos[2] = &qLocal_;
+        return 3;
+    }
+    if (tela_ == Tela::NovaReserva) {
+        campos[0] = &rData_;
+        campos[1] = &rHora_;
+        campos[2] = &rDuracao_;
+        return 3;
+    }
+    if (tela_ == Tela::Avaliacoes) {
+        campos[0] = &aNota_;
+        campos[1] = &aComentario_;
+        return 2;
+    }
+    if (tela_ == Tela::Manutencao) {
+        campos[0] = &mInicio_;
+        campos[1] = &mFim_;
+        campos[2] = &mMotivo_;
+        return 3;
     }
     return 0;
 }
 
-void App::atualizarFoco(sf::Vector2i posicao) {
-    campoFocado_ = -1;
-    if (campos_[0].contains(posicao)) {
-        campoFocado_ = 0;
-    } else if (campos_[1].contains(posicao)) {
-        campoFocado_ = 1;
-    } else {
-        const auto camposVisiveis = camposDaTela();
-        for (ui::TextField* campo : camposVisiveis) {
-            if (campo->contains(posicao)) {
-                campoFocado_ = static_cast<int>(campo - &campos_[0]);
+void App::selecionarCategoria(int indice) {
+    for (int i = 0; i < 4; i++) {
+        qCategorias_[i].marcado = (i == indice);
+    }
+}
+
+void App::selecionarPolitica(int indice) {
+    for (int i = 0; i < 3; i++) {
+        qPoliticas_[i].marcado = (i == indice);
+    }
+}
+
+void App::selecionarEstrategia(int indice) {
+    for (int i = 0; i < 3; i++) {
+        qEstrategias_[i].marcado = (i == indice);
+    }
+}
+
+void App::tratarEvento(const sf::Event& e) {
+    TextField* campos[3];
+
+    // Clique no menu lateral troca de tela
+    for (int i = 0; i < 6; i++) {
+        if (menu_[i].clique(e)) {
+            int qtd = camposDaTela(campos);
+            for (int k = 0; k < qtd; k++) {
+                campos[k]->focar(false);
+            }
+            tela_ = static_cast<Tela>(i);
+        }
+    }
+
+    // Campo "data de hoje": vale para todas as telas
+    hojeCampo_.tratar(e);
+    horaCampo_.tratar(e);
+
+    // Tab passa para o próximo campo de texto
+    const auto* tecla = e.getIf<sf::Event::KeyPressed>();
+    if (tecla != nullptr && tecla->code == sf::Keyboard::Key::Tab) {
+        int qtd = camposDaTela(campos);
+        for (int i = 0; i < qtd; i++) {
+            if (campos[i]->focado()) {
+                campos[i]->focar(false);
+                int proximo = (i + 1) % qtd;
+                if (tecla->shift) {
+                    proximo = (i + qtd - 1) % qtd;
+                }
+                campos[proximo]->focar(true);
                 break;
             }
         }
     }
-    for (std::size_t indice = 0; indice < campos_.size(); ++indice) {
-        campos_[indice].setFocused(static_cast<int>(indice) == campoFocado_);
-    }
-}
-
-void App::tratarEvento(const sf::Event& evento) {
-    if (const auto* digitado = evento.getIf<sf::Event::TextEntered>()) {
-        if (campoFocado_ >= 0 && digitado->unicode >= 32 && digitado->unicode != 127) {
-            campos_[static_cast<std::size_t>(campoFocado_)].append(digitado->unicode);
-            atualizarRelogio();
-        }
-        return;
-    }
-    if (const auto* tecla = evento.getIf<sf::Event::KeyPressed>()) {
-        if (campoFocado_ >= 0 && tecla->code == sf::Keyboard::Key::Backspace) {
-            campos_[static_cast<std::size_t>(campoFocado_)].backspace();
-            atualizarRelogio();
-        } else if (tecla->code == sf::Keyboard::Key::Tab) {
-            std::vector<int> disponiveis{0, 1};
-            for (ui::TextField* campo : camposDaTela()) {
-                disponiveis.push_back(static_cast<int>(campo - &campos_[0]));
-            }
-            if (!disponiveis.empty()) {
-                auto atual = std::find(disponiveis.begin(), disponiveis.end(), campoFocado_);
-                const std::size_t proximo = atual == disponiveis.end()
-                                                ? 0
-                                                : (static_cast<std::size_t>(
-                                                       std::distance(disponiveis.begin(), atual)) + 1) %
-                                                      disponiveis.size();
-                atualizarFoco({-1, -1});
-                campoFocado_ = disponiveis[proximo];
-                campos_[static_cast<std::size_t>(campoFocado_)].setFocused(true);
-            }
-        }
-        return;
-    }
-
-    const auto* clique = evento.getIf<sf::Event::MouseButtonPressed>();
-    if (clique == nullptr || clique->button != sf::Mouse::Button::Left) {
-        listaA_.handle(evento);
-        listaB_.handle(evento);
-        return;
-    }
-
-    const sf::Vector2i posicao = clique->position;
-    for (int indice = 0; indice < 6; ++indice) {
-        if (menuBox(indice).contains(posicao)) {
-            tela_ = static_cast<Tela>(indice);
-            atualizarFoco({-1, -1});
-            atualizarListas();
-            return;
-        }
-    }
-
-    atualizarFoco(posicao);
-    listaA_.handle(evento);
-    listaB_.handle(evento);
 
     if (tela_ == Tela::Clientes) {
-        if (clicou(evento, {250, 270, 300, 42})) {
-            cadastrarCliente();
-        } else if (clicou(evento, {250, 330, 300, 42})) {
-            if (!sistema_.desbloquearCliente(listaA_.selectedId())) {
-                mostrarMensagem(sistema_.getUltimoErro(), false);
-            } else {
-                atualizarListas();
-                mostrarMensagem("Faltas do cliente removidas.", true);
-            }
+        cNome_.tratar(e);
+        if (cEmail_.tratar(e)) {
+            acaoCadastrarCliente();
+        }
+        int clienteAntes = cLista_.selecionadoId();
+        cLista_.tratar(e);
+        if (cLista_.selecionadoId() != clienteAntes) {
+            atualizarReservasDoCliente();  // trocou o cliente selecionado
+        }
+        if (cBotao_.clique(e)) {
+            acaoCadastrarCliente();
+        }
+        if (cDesbloquear_.clique(e)) {
+            acaoDesbloquearCliente();
         }
     } else if (tela_ == Tela::Quadras) {
-        if (clicou(evento, {250, 590, 340, 42})) {
-            cadastrarQuadra();
-        } else if (clicou(evento, {640, 555, 440, 42})) {
-            alternarEstadoQuadra();
-        } else {
-            for (int indice = 0; indice < 4; ++indice) {
-                const float x = 250.f + static_cast<float>(indice % 2) * 190.f;
-                const float y = 270.f + static_cast<float>(indice / 2) * 32.f;
-                if (ui::Box{x, y, 185, 26}.contains(posicao)) {
-                    categoria_ = indice;
-                }
+        qNome_.tratar(e);
+        qPreco_.tratar(e);
+        if (qLocal_.tratar(e)) {
+            acaoCadastrarQuadra();
+        }
+        for (int i = 0; i < 4; i++) {
+            if (qCategorias_[i].clique(e)) {
+                selecionarCategoria(i);
             }
-            for (int indice = 0; indice < 3; ++indice) {
-                const float x = 250.f + static_cast<float>(indice) * 178.f;
-                if (ui::Box{x, 365, 172, 26}.contains(posicao)) {
-                    politica_ = indice;
-                }
-                if (ui::Box{x, 425, 172, 32}.contains(posicao)) {
-                    estrategia_ = indice;
-                }
+        }
+        for (int i = 0; i < 3; i++) {
+            if (qPoliticas_[i].clique(e)) {
+                selecionarPolitica(i);
             }
-            for (int indice = 0; indice < 7; ++indice) {
-                const float x = 250.f + static_cast<float>(indice % 4) * 120.f;
-                const float y = 485.f + static_cast<float>(indice / 4) * 30.f;
-                if (ui::Box{x, y, 116, 25}.contains(posicao)) {
-                    modalidades_[static_cast<std::size_t>(indice)] =
-                        !modalidades_[static_cast<std::size_t>(indice)];
-                }
+        }
+        for (int i = 0; i < 7; i++) {
+            if (qModalidades_[i].clique(e)) {
+                qModalidades_[i].marcado = !qModalidades_[i].marcado;
             }
+        }
+        for (int i = 0; i < 3; i++) {
+            if (qEstrategias_[i].clique(e)) {
+                selecionarEstrategia(i);
+            }
+        }
+        qLista_.tratar(e);
+        if (qBotao_.clique(e)) {
+            acaoCadastrarQuadra();
+        }
+        if (qAlternar_.clique(e)) {
+            acaoAlternarQuadra();
+        }
+        if (qAplicar_.clique(e)) {
+            acaoAplicarEstrategia();
         }
     } else if (tela_ == Tela::NovaReserva) {
-        if (clicou(evento, {250, 475, 230, 44})) {
-            criarReserva();
+        rClientes_.tratar(e);
+        rQuadras_.tratar(e);
+        rData_.tratar(e);
+        rHora_.tratar(e);
+        if (rDuracao_.tratar(e)) {
+            acaoCriarReserva();
+        }
+        if (rBotao_.clique(e)) {
+            acaoCriarReserva();
         }
     } else if (tela_ == Tela::Reservas) {
-        if (clicou(evento, {250, 570, 180, 42})) {
-            processarReserva(0);
-        } else if (clicou(evento, {445, 570, 180, 42})) {
-            processarReserva(1);
-        } else if (clicou(evento, {640, 570, 180, 42})) {
-            processarReserva(2);
+        vLista_.tratar(e);
+        if (vConcluir_.clique(e)) {
+            acaoConcluirReserva();
+        }
+        if (vFalta_.clique(e)) {
+            acaoRegistrarFalta();
+        }
+        if (vCancelar_.clique(e)) {
+            acaoCancelarReserva();
         }
     } else if (tela_ == Tela::Avaliacoes) {
-        if (clicou(evento, {800, 410, 280, 40})) {
-            avaliarReserva();
+        aReservas_.tratar(e);
+        aLista_.tratar(e);
+        aQuadras_.tratar(e);
+        aNota_.tratar(e);
+        if (aComentario_.tratar(e)) {
+            acaoAvaliar();
         }
-    } else if (tela_ == Tela::Manutencao) {
-        if (clicou(evento, {250, 430, 240, 42})) {
-            registrarManutencao();
-        } else if (clicou(evento, {510, 430, 360, 42})) {
-            encerrarManutencao();
+        if (aBotao_.clique(e)) {
+            acaoAvaliar();
+        }
+    } else {
+        mQuadras_.tratar(e);
+        mLista_.tratar(e);
+        mInicio_.tratar(e);
+        mFim_.tratar(e);
+        if (mMotivo_.tratar(e)) {
+            acaoRegistrarManutencao();
+        }
+        if (mBotao_.clique(e)) {
+            acaoRegistrarManutencao();
+        }
+        if (mEncerrar_.clique(e)) {
+            acaoEncerrarManutencao();
         }
     }
-}
 
-void App::atualizarRelogio() {
-    const std::string data = campos_[0].value();
-    if (SistemaGestao::dataValida(data) && data != sistema_.getDataHoje()) {
-        sistema_.definirDataHoje(data);
+    // Se a data de hoje digitada é válida e mudou, o sistema passa a usá-la.
+    std::string hoje = hojeCampo_.valor();
+    if (SistemaGestao::dataValida(hoje) && hoje != sistema_.getDataHoje()) {
+        sistema_.definirDataHoje(hoje);
+        atualizarListas();
     }
-    const int hora = inteiro(campos_[1].value());
-    if (hora >= 0 && hora <= 23 && hora != sistema_.getHoraAgora()) {
+
+    // O mesmo vale para a hora de agora (0 a 23).
+    int hora = 0;
+    if (lerInteiro(horaCampo_.valor(), hora) && hora <= 23 && hora != sistema_.getHoraAgora()) {
         sistema_.definirHoraAgora(hora);
     }
 }
 
-void App::mostrarMensagem(const std::string& mensagem, bool sucesso) {
-    mensagem_ = mensagem;
-    mensagemSucesso_ = sucesso;
+// ================================================================== ações ====
+void App::mensagem(const std::string& texto, bool sucesso) {
+    msg_ = texto;
+    msgOk_ = sucesso;
+    msgRelogio_.restart();
 }
 
-bool App::clicou(const sf::Event& evento, ui::Box box) const {
-    const auto* clique = evento.getIf<sf::Event::MouseButtonPressed>();
-    return clique != nullptr && clique->button == sf::Mouse::Button::Left &&
-           box.contains(clique->position);
-}
-
-int App::inteiro(const std::string& texto, int padrao) const {
-    if (texto.empty() || texto.size() > 9) {
-        return padrao;
+// Mostra o texto + o aviso do sistema (explica o que mudou em outras classes).
+void App::mensagemComAviso(const std::string& texto) {
+    std::string completa = texto;
+    if (!sistema_.getUltimoAviso().empty()) {
+        completa += " " + sistema_.getUltimoAviso();
     }
-    int resultado = 0;
-    for (char caractere : texto) {
-        if (caractere < '0' || caractere > '9') {
-            return padrao;
-        }
-        if (resultado > (std::numeric_limits<int>::max() - (caractere - '0')) / 10) {
-            return padrao;
-        }
-        resultado = resultado * 10 + caractere - '0';
-    }
-    return resultado;
+    mensagem(completa, true);
 }
 
-std::vector<ui::TextField*> App::camposDaTela() {
-    switch (tela_) {
-        case Tela::Clientes: return {&campos_[2], &campos_[3]};
-        case Tela::Quadras: return {&campos_[4], &campos_[5], &campos_[6]};
-        case Tela::NovaReserva: return {&campos_[7], &campos_[8], &campos_[9]};
-        case Tela::Avaliacoes: return {&campos_[10], &campos_[11]};
-        case Tela::Manutencao: return {&campos_[12], &campos_[13], &campos_[14]};
-        case Tela::Reservas: return {};
-    }
-    return {};
-}
-
-std::vector<const Reserva*> App::todasReservas() const {
-    std::vector<const Reserva*> reservas;
-    for (int indice = 0; indice < sistema_.getQtdReservas(); ++indice) {
-        reservas.push_back(sistema_.getReserva(indice));
-    }
-    return reservas;
-}
-
-const Cliente* App::buscarCliente(int id) const {
-    return sistema_.buscarCliente(id);
-}
-
-const Quadra* App::buscarQuadra(int id) const {
-    return sistema_.buscarQuadra(id);
-}
-
-const Reserva* App::buscarReserva(int id) const {
-    return sistema_.buscarReserva(id);
-}
-
-std::vector<ui::ListItem> App::clientesParaLista() const {
-    std::vector<ui::ListItem> itens;
-    for (int indice = 0; indice < sistema_.getQtdClientes(); ++indice) {
-        const Cliente* cliente = sistema_.getCliente(indice);
-        std::string linha = "#" + std::to_string(cliente->getId()) + " " +
-                            cliente->getNome() + " | " + cliente->getEmail();
-        if (cliente->getFaltas() > 0) {
-            linha += " | faltas: " + std::to_string(cliente->getFaltas());
-        }
-        if (cliente->getDescontoProximaReserva() > 0) {
-            linha += " | cupom " +
-                     std::to_string(cliente->getDescontoProximaReserva()) + "%";
-        }
-        if (cliente->estaBloqueado()) {
-            linha += " | BLOQUEADO";
-        }
-        itens.push_back({cliente->getId(), std::move(linha)});
-    }
-    return itens;
-}
-
-std::vector<ui::ListItem> App::quadrasParaLista() const {
-    std::vector<ui::ListItem> itens;
-    for (int indice = 0; indice < sistema_.getQtdQuadras(); ++indice) {
-        const Quadra* quadra = sistema_.getQuadra(indice);
-        std::string linha = "#" + std::to_string(quadra->getId()) + " " +
-                            quadra->getNome() + " | " + nomeCurtoCategoria(quadra->getCategoria()) +
-                            " | " + dinheiro(quadra->getPrecoHora()) + "/h";
-        if (!quadra->isAtiva()) {
-            linha += " | INATIVA";
-        }
-        if (sistema_.quadraEmManutencao(quadra->getId())) {
-            linha += " | MANUTENCAO";
-        }
-        itens.push_back({quadra->getId(), std::move(linha)});
-    }
-    return itens;
-}
-
-std::vector<ui::ListItem> App::reservasParaLista(bool avaliaveis) const {
-    std::vector<ui::ListItem> itens;
-    for (const Reserva* reserva : todasReservas()) {
-        if (avaliaveis &&
-            (reserva->getStatus() != StatusReserva::Concluida || reserva->foiAvaliada())) {
-            continue;
-        }
-        const Cliente* cliente = reserva->getCliente();
-        const Quadra* quadra = reserva->getQuadra();
-        std::string linha = "#" + std::to_string(reserva->getId()) + " " +
-                            reserva->getDataReserva() + " " +
-                            horaTexto(reserva->getHorarioInicio()) + "-" +
-                            horaTexto(reserva->getHorarioFim()) + " | " +
-                            (quadra == nullptr ? "Quadra removida" : quadra->getNome()) +
-                            " | " +
-                            (cliente == nullptr ? "Cliente removido" : cliente->getNome());
-        if (avaliaveis) {
-            itens.push_back({reserva->getId(), std::move(linha)});
-        } else {
-            linha += " | " + reserva->getStatusTexto() + " | " +
-                     dinheiro(reserva->getValorTotal());
-            if (reserva->getStatus() == StatusReserva::Cancelada) {
-                linha += " | reembolso " + dinheiro(reserva->getReembolso());
-            }
-            itens.push_back({reserva->getId(), std::move(linha)});
-        }
-    }
-    return itens;
-}
-
-std::vector<ui::ListItem> App::manutencoesParaLista() const {
-    std::vector<ui::ListItem> itens;
-    for (int indice = 0; indice < sistema_.getQtdManutencoes(); ++indice) {
-        const Manutencao* manutencao = sistema_.getManutencao(indice);
-        const Quadra* quadra = buscarQuadra(manutencao->getQuadraId());
-        std::string linha = "#" + std::to_string(manutencao->getId()) + " Quadra " +
-                            (quadra == nullptr ? std::to_string(manutencao->getQuadraId())
-                                               : quadra->getNome()) +
-                            " | " + manutencao->getDataInicio() + " a " +
-                            manutencao->getDataFim() + " | " + manutencao->getMotivo() +
-                            (manutencao->estaAberta() ? " | ABERTA" : " | ENCERRADA");
-        itens.push_back({manutencao->getId(), std::move(linha)});
-    }
-    return itens;
-}
-
-void App::atualizarListas() {
-    switch (tela_) {
-        case Tela::Clientes:
-            listaA_.setBox({600, 100, 480, 500});
-            listaA_.setItems(clientesParaLista());
-            listaB_.setItems({});
-            break;
-        case Tela::Quadras:
-            listaA_.setBox({640, 100, 440, 430});
-            listaA_.setItems(quadrasParaLista());
-            listaB_.setItems({});
-            break;
-        case Tela::NovaReserva:
-            listaA_.setBox({245, 110, 395, 230});
-            listaA_.setItems(clientesParaLista());
-            listaB_.setBox({660, 110, 420, 230});
-            listaB_.setItems(quadrasParaLista());
-            break;
-        case Tela::Reservas:
-            listaA_.setBox({245, 100, 835, 440});
-            listaA_.setItems(reservasParaLista());
-            listaB_.setItems({});
-            break;
-        case Tela::Avaliacoes: {
-            listaA_.setBox({245, 100, 480, 270});
-            listaA_.setItems(reservasParaLista(true));
-            std::vector<ui::ListItem> avaliacoes;
-            for (int indice = 0; indice < sistema_.getQtdAvaliacoes(); ++indice) {
-                const Avaliacao* avaliacao = sistema_.getAvaliacao(indice);
-                const Quadra* quadra = buscarQuadra(avaliacao->getQuadraId());
-                const std::string nomeQuadra = quadra == nullptr
-                                                    ? "Quadra removida"
-                                                    : quadra->getNome();
-                avaliacoes.push_back({
-                    avaliacao->getId(),
-                    "#" + std::to_string(avaliacao->getId()) + " Nota " +
-                        std::to_string(avaliacao->getNota()) + " | " + nomeQuadra +
-                        " | " + avaliacao->getComentario()
-                });
-            }
-            listaB_.setBox({245, 500, 835, 145});
-            listaB_.setItems(std::move(avaliacoes));
-            break;
-        }
-        case Tela::Manutencao:
-            listaA_.setBox({245, 110, 390, 210});
-            listaA_.setItems(quadrasParaLista());
-            listaB_.setBox({660, 110, 420, 230});
-            listaB_.setItems(manutencoesParaLista());
-            break;
-    }
-}
-
-void App::cadastrarCliente() {
-    if (campos_[2].value().empty() || campos_[3].value().empty()) {
-        mostrarMensagem("Informe o nome e o email do cliente.", false);
+void App::acaoCadastrarCliente() {
+    int id = sistema_.cadastrarCliente(cNome_.valor(), cEmail_.valor());
+    if (id == -1) {
+        mensagem(sistema_.getUltimoErro(), false);
         return;
     }
-    const int id = sistema_.cadastrarCliente(campos_[2].value(), campos_[3].value());
-    if (id < 0) {
-        mostrarMensagem(sistema_.getUltimoErro(), false);
-        return;
-    }
-    campos_[2].clear();
-    campos_[3].clear();
+    cNome_.limpar();
+    cEmail_.limpar();
+    cNome_.focar(true);
+    cEmail_.focar(false);
     atualizarListas();
-    mostrarMensagem("Cliente cadastrado. ID: " + std::to_string(id), true);
+    mensagem("Cliente cadastrado. ID: " + std::to_string(id), true);
 }
 
-void App::cadastrarQuadra() {
-    const TipoQuadra opcoes[Quadra::MAX_TIPOS] = {
-        TipoQuadra::Futebol, TipoQuadra::Basquete, TipoQuadra::Volei, TipoQuadra::Tenis,
-        TipoQuadra::BeachTennis, TipoQuadra::Padel, TipoQuadra::Handebol
-    };
-    TipoQuadra tipos[Quadra::MAX_TIPOS];
-    int qtdTipos = 0;
-    for (std::size_t indice = 0; indice < modalidades_.size(); ++indice) {
-        if (modalidades_[indice]) {
-            tipos[qtdTipos] = opcoes[indice];
-            ++qtdTipos;
+void App::acaoDesbloquearCliente() {
+    if (!sistema_.desbloquearCliente(cLista_.selecionadoId())) {
+        mensagem(sistema_.getUltimoErro(), false);
+        return;
+    }
+    atualizarListas();
+    mensagem("Faltas do cliente zeradas.", true);
+}
+
+void App::acaoCadastrarQuadra() {
+    // Modalidades marcadas (mesma ordem dos botões)
+    const TipoQuadra todas[7] = {TipoQuadra::Futebol,      TipoQuadra::Basquete,
+                                 TipoQuadra::Volei,        TipoQuadra::Tenis,
+                                 TipoQuadra::BeachTennis,  TipoQuadra::Padel,
+                                 TipoQuadra::Handebol};
+    TipoQuadra escolhidas[7];
+    int qtdEscolhidas = 0;
+    for (int i = 0; i < 7; i++) {
+        if (qModalidades_[i].marcado) {
+            escolhidas[qtdEscolhidas] = todas[i];
+            qtdEscolhidas++;
         }
+    }
+
+    // Categoria e política marcadas (a posição do botão é o número no enum)
+    Categoria categoria = Categoria::Simples;
+    for (int i = 0; i < 4; i++) {
+        if (qCategorias_[i].marcado) {
+            categoria = static_cast<Categoria>(i);
+        }
+    }
+    TipoPolitica politica = TipoPolitica::Flexivel;
+    for (int i = 0; i < 3; i++) {
+        if (qPoliticas_[i].marcado) {
+            politica = static_cast<TipoPolitica>(i);
+        }
+    }
+
+    if (qNome_.valor().empty()) {
+        mensagem("O nome da quadra não pode ficar vazio.", false);
+        return;
+    }
+    if (qLocal_.valor().empty()) {
+        mensagem("A localização da quadra não pode ficar vazia.", false);
+        return;
     }
     double preco = 0;
-    if (campos_[4].value().empty() || campos_[5].value().empty() ||
-        qtdTipos == 0 || !parsePreco(campos_[6].value(), preco)) {
-        mostrarMensagem("Preencha nome, local, preco e ao menos uma modalidade.", false);
+    if (!lerPreco(qPreco_.valor(), preco)) {
+        mensagem("Digite um preço válido maior que zero.", false);
         return;
     }
-    const int id = sistema_.cadastrarQuadra(
-        campos_[4].value(), campos_[5].value(), preco,
-        static_cast<Categoria>(categoria_), tipos, qtdTipos,
-        static_cast<TipoPolitica>(politica_));
-    if (id < 0) {
-        mostrarMensagem(sistema_.getUltimoErro(), false);
+
+    int id = sistema_.cadastrarQuadra(qNome_.valor(), qLocal_.valor(), preco, categoria,
+                                      escolhidas, qtdEscolhidas, politica);
+    if (id == -1) {
+        mensagem(sistema_.getUltimoErro(), false);
         return;
     }
-    // A estrategia de preco so pode ser escolhida depois que a quadra existe.
-    sistema_.definirEstrategiaQuadra(id, static_cast<TipoEstrategia>(estrategia_));
-    campos_[4].clear();
-    campos_[5].clear();
-    campos_[6].clear();
-    modalidades_.fill(false);
+
+    qNome_.limpar();
+    qPreco_.limpar();
+    qLocal_.limpar();
+    for (int i = 0; i < 7; i++) {
+        qModalidades_[i].marcado = false;
+    }
+    selecionarCategoria(0);
+    selecionarPolitica(0);
     atualizarListas();
-    mostrarMensagem("Quadra cadastrada. ID: " + std::to_string(id), true);
+    mensagem("Quadra cadastrada. ID: " + std::to_string(id), true);
 }
 
-void App::criarReserva() {
-    const Cliente* cliente = buscarCliente(listaA_.selectedId());
-    const Quadra* quadra = buscarQuadra(listaB_.selectedId());
-    const int hora = inteiro(campos_[8].value());
-    const int duracao = inteiro(campos_[9].value());
-    if (cliente == nullptr || quadra == nullptr || campos_[7].value().empty() ||
-        hora < 0 || duracao <= 0) {
-        mostrarMensagem("Selecione cliente e quadra; informe data, inicio e duracao.", false);
+void App::acaoAlternarQuadra() {
+    if (!sistema_.alternarAtivaQuadra(qLista_.selecionadoId())) {
+        mensagem(sistema_.getUltimoErro(), false);
         return;
-    }
-    const int id = sistema_.criarReserva(
-        cliente->getId(), quadra->getId(), campos_[7].value(), hora, duracao);
-    if (id < 0) {
-        mostrarMensagem(sistema_.getUltimoErro(), false);
-        return;
-    }
-    std::string mensagem = "Reserva #" + std::to_string(id) + " criada por " +
-                           dinheiro(sistema_.buscarReserva(id)->getValorTotal()) + ".";
-    if (!sistema_.getUltimoAviso().empty()) {
-        mensagem += " " + sistema_.getUltimoAviso();
     }
     atualizarListas();
-    mostrarMensagem(mensagem, true);
+    mensagem("Situação da quadra atualizada.", true);
 }
 
-void App::processarReserva(int acao) {
-    const Reserva* reserva = buscarReserva(listaA_.selectedId());
-    if (reserva == nullptr) {
-        mostrarMensagem("Selecione uma reserva.", false);
+void App::acaoAplicarEstrategia() {
+    // A posição do botão é o número no enum
+    TipoEstrategia tipo = TipoEstrategia::Padrao;
+    for (int i = 0; i < 3; i++) {
+        if (qEstrategias_[i].marcado) {
+            tipo = static_cast<TipoEstrategia>(i);
+        }
+    }
+    if (!sistema_.definirEstrategiaQuadra(qLista_.selecionadoId(), tipo)) {
+        mensagem(sistema_.getUltimoErro(), false);
         return;
     }
-    const int reservaId = reserva->getId();
-    bool sucesso = false;
-    std::string resultado;
-    if (acao == 0) {
-        sucesso = sistema_.concluirReserva(reservaId);
-        resultado = "Reserva concluida.";
-    } else if (acao == 1) {
-        sucesso = sistema_.registrarFalta(reservaId);
-        resultado = "Falta registrada.";
+    atualizarListas();
+    mensagemComAviso("Estratégia de preço atualizada.");
+}
+
+void App::acaoCriarReserva() {
+    if (sistema_.getQtdClientes() == 0 || sistema_.getQtdQuadras() == 0) {
+        mensagem("Não foi possível criar a reserva: cadastre ao menos um cliente e uma quadra.",
+                 false);
+        return;
+    }
+
+    int inicio = 0;
+    if (!lerInteiro(rHora_.valor(), inicio)) {
+        mensagem("Não foi possível criar a reserva: digite o horário de início (0 a 23).", false);
+        return;
+    }
+    int duracao = 1;  // duração em branco = 1 hora
+    if (!rDuracao_.valor().empty() && !lerInteiro(rDuracao_.valor(), duracao)) {
+        mensagem("Não foi possível criar a reserva: duração inválida.", false);
+        return;
+    }
+
+    int id = sistema_.criarReserva(rClientes_.selecionadoId(), rQuadras_.selecionadoId(),
+                                   rData_.valor(), inicio, duracao);
+    if (id == -1) {
+        mensagem("Não foi possível criar a reserva: " + sistema_.getUltimoErro(), false);
+        return;
+    }
+
+    atualizarListas();
+    const Reserva* reserva = sistema_.buscarReserva(id);
+    mensagemComAviso("Reserva criada. Valor total: " + dinheiro(reserva->getValorTotal()) + ".");
+}
+
+void App::acaoConcluirReserva() {
+    if (!sistema_.concluirReserva(vLista_.selecionadoId())) {
+        mensagem(sistema_.getUltimoErro(), false);
+        return;
+    }
+    atualizarListas();
+    mensagemComAviso("Reserva concluída.");
+}
+
+void App::acaoRegistrarFalta() {
+    if (!sistema_.registrarFalta(vLista_.selecionadoId())) {
+        mensagem(sistema_.getUltimoErro(), false);
+        return;
+    }
+    atualizarListas();
+    mensagemComAviso("Falta registrada.");
+}
+
+void App::acaoCancelarReserva() {
+    double reembolso = sistema_.cancelarReserva(vLista_.selecionadoId());
+    if (reembolso < 0) {
+        mensagem(sistema_.getUltimoErro(), false);
+        return;
+    }
+    atualizarListas();
+    mensagemComAviso("Reserva cancelada. Reembolso: " + dinheiro(reembolso) + ".");
+}
+
+void App::acaoAvaliar() {
+    int nota = 0;
+    if (!lerInteiro(aNota_.valor(), nota)) {
+        mensagem("Digite a nota de 1 a 5.", false);
+        return;
+    }
+    int id = sistema_.avaliarReserva(aReservas_.selecionadoId(), nota, aComentario_.valor());
+    if (id == -1) {
+        mensagem(sistema_.getUltimoErro(), false);
+        return;
+    }
+    aNota_.limpar();
+    aComentario_.limpar();
+    atualizarListas();
+    mensagemComAviso("Avaliação enviada.");
+}
+
+void App::acaoRegistrarManutencao() {
+    int id = sistema_.registrarManutencao(mQuadras_.selecionadoId(), mInicio_.valor(),
+                                          mFim_.valor(), mMotivo_.valor());
+    if (id == -1) {
+        mensagem(sistema_.getUltimoErro(), false);
+        return;
+    }
+    mInicio_.limpar();
+    mFim_.limpar();
+    mMotivo_.limpar();
+    atualizarListas();
+    mensagemComAviso("Manutenção registrada.");
+}
+
+void App::acaoEncerrarManutencao() {
+    if (!sistema_.encerrarManutencao(mLista_.selecionadoId())) {
+        mensagem(sistema_.getUltimoErro(), false);
+        return;
+    }
+    atualizarListas();
+    mensagem("Manutenção encerrada: a quadra volta a aceitar reservas.", true);
+}
+
+// Recria o texto de todas as listas a partir dos dados do sistema.
+void App::atualizarListas() {
+    // ----- Clientes (tela de clientes e tela de nova reserva)
+    cLista_.comecar();
+    rClientes_.comecar();
+    for (int i = 0; i < sistema_.getQtdClientes(); i++) {
+        const Cliente* c = sistema_.getCliente(i);
+        std::string linha = "#" + std::to_string(c->getId()) + "   " + c->getNome() + "   |   " +
+                            c->getEmail();
+        if (c->getFaltas() > 0) {
+            linha += "   |   faltas: " + std::to_string(c->getFaltas());
+        }
+        if (c->getDescontoProximaReserva() > 0) {
+            linha += "   |   cupom " + std::to_string(c->getDescontoProximaReserva()) + "%";
+        }
+        if (c->estaBloqueado()) {
+            linha += "   [BLOQUEADO]";
+        }
+        cLista_.adicionar(linha, c->getId());
+        rClientes_.adicionar(linha, c->getId());
+    }
+    cLista_.terminar();
+    rClientes_.terminar();
+
+    // ----- Quadras (versão completa, curta e de avaliação)
+    qLista_.comecar();
+    rQuadras_.comecar();
+    mQuadras_.comecar();
+    aQuadras_.comecar();
+    for (int i = 0; i < sistema_.getQtdQuadras(); i++) {
+        const Quadra* q = sistema_.getQuadra(i);
+        std::string categoria = q->getCategoria();
+        std::string categoriaCurta = categoria.substr(0, categoria.find(' '));
+        std::string etiquetas = etiquetasDaQuadra(sistema_, q);
+        std::string id = "#" + std::to_string(q->getId()) + "  ";
+
+        std::string completa = id + q->getNome() + etiquetas + "  |  " +
+                               dinheiro(q->getPrecoHora()) + "/h  |  " + categoriaCurta + "  |  " +
+                               q->getPolitica()->getNome();
+        std::string curta = id + q->getNome() + "  |  " + dinheiro(q->getPrecoHora()) + "/h" +
+                            etiquetas;
+        std::string avaliacao = id + q->getNome() + "  |  " + notaDaQuadra(sistema_, q->getId()) +
+                                "  |  reclamações: " + std::to_string(q->getReclamacoes()) +
+                                etiquetas;
+        qLista_.adicionar(completa, q->getId());
+        rQuadras_.adicionar(curta, q->getId());
+        mQuadras_.adicionar(curta, q->getId());
+        aQuadras_.adicionar(avaliacao, q->getId());
+    }
+    qLista_.terminar();
+    rQuadras_.terminar();
+    mQuadras_.terminar();
+    aQuadras_.terminar();
+
+    // ----- Reservas (todas, com status) e reservas esperando avaliação
+    vLista_.comecar();
+    aReservas_.comecar();
+    for (int i = 0; i < sistema_.getQtdReservas(); i++) {
+        const Reserva* r = sistema_.getReserva(i);
+        const Cliente* c = r->getCliente();
+        std::string nomeCliente = "?";
+        if (c != nullptr) {
+            nomeCliente = c->getNome();
+        }
+        std::string quando = "#" + std::to_string(r->getId()) + "   " + r->getDataReserva() + "   " +
+                             horaTexto(r->getHorarioInicio()) + "-" +
+                             horaTexto(r->getHorarioFim());
+
+        std::string linha = quando + "  |  " + r->getQuadra()->getNome() + "  |  " + nomeCliente +
+                            "  |  " + dinheiro(r->getValorTotal());
+        if (r->getDesconto() > 0) {
+            linha += " (cupom " + std::to_string(r->getDesconto()) + "%)";
+        }
+        linha += "  |  " + r->getStatusTexto();
+        if (r->getStatus() == StatusReserva::Cancelada) {
+            linha += " (reembolso " + dinheiro(r->getReembolso()) + ")";
+        }
+        vLista_.adicionar(linha, r->getId());
+
+        if (r->getStatus() == StatusReserva::Concluida && !r->foiAvaliada()) {
+            aReservas_.adicionar(quando + "   |   " + r->getQuadra()->getNome() + "   |   " +
+                                     nomeCliente,
+                                 r->getId());
+        }
+    }
+    vLista_.terminar();
+    aReservas_.terminar();
+
+    // ----- Avaliações recebidas
+    aLista_.comecar();
+    for (int i = 0; i < sistema_.getQtdAvaliacoes(); i++) {
+        const Avaliacao* a = sistema_.getAvaliacao(i);
+        const Quadra* q = sistema_.buscarQuadra(a->getQuadraId());
+        const Cliente* c = sistema_.buscarCliente(a->getClienteId());
+        std::string linha = "reserva #" + std::to_string(a->getReservaId()) + "  |  nota " +
+                            std::to_string(a->getNota()) + "  |  " + q->getNome();
+        if (!a->getComentario().empty()) {
+            linha += "  |  " + a->getComentario();
+        }
+        linha += "  |  " + c->getNome();
+        aLista_.adicionar(linha, a->getId());
+    }
+    aLista_.terminar();
+
+    // ----- Manutenções
+    mLista_.comecar();
+    for (int i = 0; i < sistema_.getQtdManutencoes(); i++) {
+        const Manutencao* m = sistema_.getManutencao(i);
+        const Quadra* q = sistema_.buscarQuadra(m->getQuadraId());
+        std::string situacao = "ENCERRADA";
+        if (m->estaAberta()) {
+            situacao = "ABERTA";
+        }
+        mLista_.adicionar("#" + std::to_string(m->getId()) + "  " + q->getNome() + "  |  " +
+                              m->getDataInicio() + " a " + m->getDataFim() + "  |  " +
+                              m->getMotivo() + "  |  " + situacao,
+                          m->getId());
+    }
+    mLista_.terminar();
+
+    atualizarReservasDoCliente();
+}
+
+// Reservas do cliente selecionado na tela de clientes (lidas da lista do próprio Cliente).
+void App::atualizarReservasDoCliente() {
+    cReservas_.comecar();
+    const Cliente* c = sistema_.buscarCliente(cLista_.selecionadoId());
+    if (c != nullptr) {
+        for (int i = 0; i < c->getQtdReservas(); i++) {
+            const Reserva* r = c->getReserva(i);
+            if (r == nullptr) {
+                continue;
+            }
+            cReservas_.adicionar("#" + std::to_string(r->getId()) + "  " + r->getDataReserva() +
+                                     "  " + horaTexto(r->getHorarioInicio()) + "  |  " +
+                                     r->getStatusTexto() + "  |  " + r->getQuadra()->getNome(),
+                                 r->getId());
+        }
+    }
+    cReservas_.terminar();
+}
+
+// ================================================================== desenho ====
+void App::desenhar() {
+    janela_.clear(cor::fundo);
+    desenharLateral();
+    if (tela_ == Tela::Clientes) {
+        desenharClientes();
+    } else if (tela_ == Tela::Quadras) {
+        desenharQuadras();
+    } else if (tela_ == Tela::NovaReserva) {
+        desenharNovaReserva();
+    } else if (tela_ == Tela::Reservas) {
+        desenharReservas();
+    } else if (tela_ == Tela::Avaliacoes) {
+        desenharAvaliacoes();
     } else {
-        const double reembolso = sistema_.cancelarReserva(reservaId);
-        sucesso = reembolso >= 0;
-        resultado = "Reserva cancelada. Reembolso: " + dinheiro(reembolso) + ".";
+        desenharManutencao();
     }
-    if (!sucesso) {
-        mostrarMensagem(sistema_.getUltimoErro(), false);
-        return;
-    }
-    if (!sistema_.getUltimoAviso().empty()) {
-        resultado += " " + sistema_.getUltimoAviso();
-    }
-    atualizarListas();
-    mostrarMensagem(resultado, true);
-}
-
-void App::avaliarReserva() {
-    const int nota = inteiro(campos_[10].value());
-    if (nota < 1 || nota > 5) {
-        mostrarMensagem("A nota deve ser um numero de 1 a 5.", false);
-        return;
-    }
-    const int id = sistema_.avaliarReserva(
-        listaA_.selectedId(), nota, campos_[11].value());
-    if (id < 0) {
-        mostrarMensagem(sistema_.getUltimoErro(), false);
-        return;
-    }
-    std::string mensagem = "Avaliacao registrada. ID: " + std::to_string(id) + ".";
-    if (!sistema_.getUltimoAviso().empty()) {
-        mensagem += " " + sistema_.getUltimoAviso();
-    }
-    campos_[10].clear();
-    campos_[11].clear();
-    atualizarListas();
-    mostrarMensagem(mensagem, true);
-}
-
-void App::registrarManutencao() {
-    const int quadraId = listaA_.selectedId();
-    const int id = sistema_.registrarManutencao(
-        quadraId, campos_[12].value(), campos_[13].value(), campos_[14].value());
-    if (id < 0) {
-        mostrarMensagem(sistema_.getUltimoErro(), false);
-        return;
-    }
-    std::string mensagem = "Manutencao registrada.";
-    if (!sistema_.getUltimoAviso().empty()) {
-        mensagem += " " + sistema_.getUltimoAviso();
-    }
-    campos_[12].clear();
-    campos_[13].clear();
-    campos_[14].clear();
-    atualizarListas();
-    mostrarMensagem(mensagem, true);
-}
-
-void App::encerrarManutencao() {
-    if (!sistema_.encerrarManutencao(listaB_.selectedId())) {
-        mostrarMensagem(sistema_.getUltimoErro(), false);
-        return;
-    }
-    atualizarListas();
-    mostrarMensagem("Manutencao encerrada.", true);
-}
-
-void App::alternarEstadoQuadra() {
-    if (!sistema_.alternarAtivaQuadra(listaA_.selectedId())) {
-        mostrarMensagem(sistema_.getUltimoErro(), false);
-        return;
-    }
-    atualizarListas();
-    mostrarMensagem("Estado da quadra atualizado.", true);
+    desenharStatus();
+    janela_.display();
 }
 
 void App::desenharLateral() {
-    ui::drawBox(janela_, {0, 0, larguraLateral, static_cast<float>(alturaJanela)},
-                ui::colors::sidebar);
-    ui::drawText(janela_, fonte_, "RESERVAS", 22, 20, 28, ui::colors::text, true);
-    for (int indice = 0; indice < 6; ++indice) {
-        const sf::Color fill = static_cast<int>(tela_) == indice
-                                   ? ui::colors::selection
-                                   : ui::colors::panel;
-        ui::drawButton(janela_, fonte_, menuBox(indice), nomesTelas[indice], fill);
+    retangulo(janela_, {0, 0, LARGURA_LATERAL, float(ALTURA_JANELA)}, cor::lateral);
+    texto(janela_, "Reservas", 26, 20, 24, cor::texto, true);
+    texto(janela_, "de Quadras", 16, 22, 62, cor::textoFraco);
+
+    for (int i = 0; i < 6; i++) {
+        menu_[i].setMarcado(i == static_cast<int>(tela_));  // destaca a tela atual
+        menu_[i].desenhar(janela_);
     }
-    ui::drawText(janela_, fonte_, "Data de hoje", 13, 18, 497, ui::colors::muted);
-    campos_[0].draw(janela_, fonte_);
-    ui::drawText(janela_, fonte_, "Hora", 13, 18, 565, ui::colors::muted);
-    campos_[1].draw(janela_, fonte_);
-    ui::drawText(janela_, fonte_,
-                 "Clientes: " + std::to_string(sistema_.getQtdClientes()),
-                 13, 18, 650, ui::colors::muted);
-    ui::drawText(janela_, fonte_,
-                 "Quadras: " + std::to_string(sistema_.getQtdQuadras()),
-                 13, 18, 672, ui::colors::muted);
-    ui::drawText(janela_, fonte_,
-                 "Avaliacoes: " + std::to_string(sistema_.getQtdAvaliacoes()),
-                 13, 18, 694, ui::colors::muted);
+
+    texto(janela_, "Data de hoje", 14, 17, 440, cor::textoFraco);
+    hojeCampo_.desenhar(janela_, relogio_);
+    texto(janela_, "Hora de agora (0 a 23)", 14, 17, 504, cor::textoFraco);
+    horaCampo_.desenhar(janela_, relogio_);
+
+    texto(janela_, "Clientes: " + std::to_string(sistema_.getQtdClientes()), 14, 20, 582,
+          cor::textoFraco);
+    texto(janela_, "Quadras: " + std::to_string(sistema_.getQtdQuadras()), 14, 20, 606,
+          cor::textoFraco);
+    texto(janela_, "Reservas ativas: " + std::to_string(sistema_.contarReservasAtivas()), 14, 20,
+          630, cor::textoFraco);
 }
 
-void App::desenharTela() {
-    atualizarListas();
-    const std::string titulo = nomesTelas[static_cast<int>(tela_)];
-    ui::drawText(janela_, fonte_, titulo, 26, 245, 28, ui::colors::text, true);
+void App::desenharClientes() {
+    texto(janela_, "Clientes", 26, 230, 24, cor::texto, true);
+    retangulo(janela_, {230, 80, 340, 270}, cor::painel);
+    texto(janela_, "Novo cliente", 18, 250, 95, cor::texto, true);
+    texto(janela_, "Nome", 14, 250, 128, cor::textoFraco);
+    texto(janela_, "E-mail", 14, 250, 203, cor::textoFraco);
+    cNome_.desenhar(janela_, relogio_);
+    cEmail_.desenhar(janela_, relogio_);
+    cBotao_.desenhar(janela_);
+    cLista_.desenhar(janela_);
+    cDesbloquear_.desenhar(janela_);
+    texto(janela_, "3 faltas sem aviso bloqueiam o cliente.", 14, 250, 365, cor::textoFraco);
+    texto(janela_, "Reservas do cliente selecionado", 15, 230, 394, cor::textoFraco);
+    cReservas_.desenhar(janela_);
+}
 
-    if (tela_ == Tela::Clientes) {
-        ui::drawText(janela_, fonte_, "Nome", 14, 250, 105, ui::colors::muted);
-        campos_[2].draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Email", 14, 250, 180, ui::colors::muted);
-        campos_[3].draw(janela_, fonte_);
-        ui::drawButton(janela_, fonte_, {250, 270, 300, 42}, "Cadastrar cliente");
-        ui::drawButton(janela_, fonte_, {250, 330, 300, 42},
-                       "Zerar faltas do selecionado", ui::colors::selection);
-        ui::drawText(janela_, fonte_, "Clientes cadastrados", 15, 600, 75,
-                     ui::colors::muted);
-        listaA_.draw(janela_, fonte_);
-    } else if (tela_ == Tela::Quadras) {
-        ui::drawText(janela_, fonte_, "Nome", 13, 250, 82, ui::colors::muted);
-        campos_[4].draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Localizacao", 13, 250, 137, ui::colors::muted);
-        campos_[5].draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Preco/hora", 13, 250, 192, ui::colors::muted);
-        campos_[6].draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Categoria", 15, 250, 250, ui::colors::muted);
-        for (int indice = 0; indice < 4; ++indice) {
-            const float x = 250.f + static_cast<float>(indice % 2) * 190.f;
-            const float y = 270.f + static_cast<float>(indice / 2) * 32.f;
-            ui::drawBox(janela_, {x, y + 3, 18, 18}, ui::colors::field,
-                        categoria_ == indice ? ui::colors::accent : ui::colors::border, 2);
-            if (categoria_ == indice) {
-                ui::drawBox(janela_, {x + 5, y + 8, 8, 8}, ui::colors::accent);
-            }
-            ui::drawText(janela_, fonte_, nomesCategorias[indice], 14, x + 26, y,
-                         ui::colors::text);
-        }
-        ui::drawText(janela_, fonte_, "Politica de cancelamento", 15, 250, 342,
-                     ui::colors::muted);
-        for (int indice = 0; indice < 3; ++indice) {
-            const float x = 250.f + static_cast<float>(indice) * 178.f;
-            ui::drawBox(janela_, {x, 368, 16, 16}, ui::colors::field,
-                        politica_ == indice ? ui::colors::accent : ui::colors::border, 2);
-            ui::drawText(janela_, fonte_, nomesPoliticas[indice], 13, x + 22, 365,
-                         ui::colors::text);
-        }
-        ui::drawText(janela_, fonte_, "Estrategia de preco", 15, 250, 402,
-                     ui::colors::muted);
-        for (int indice = 0; indice < 3; ++indice) {
-            const float x = 250.f + static_cast<float>(indice) * 178.f;
-            ui::drawBox(janela_, {x, 430, 16, 16}, ui::colors::field,
-                        estrategia_ == indice ? ui::colors::accent : ui::colors::border, 2);
-            ui::drawText(janela_, fonte_, nomesEstrategias[indice], 12, x + 22, 427,
-                         ui::colors::text);
-        }
-        ui::drawText(janela_, fonte_, "Modalidades", 15, 250, 462, ui::colors::muted);
-        for (int indice = 0; indice < 7; ++indice) {
-            const float x = 250.f + static_cast<float>(indice % 4) * 120.f;
-            const float y = 485.f + static_cast<float>(indice / 4) * 30.f;
-            ui::drawBox(janela_, {x, y + 3, 17, 17}, ui::colors::field,
-                        modalidades_[static_cast<std::size_t>(indice)]
-                            ? ui::colors::accent : ui::colors::border,
-                        2);
-            if (modalidades_[static_cast<std::size_t>(indice)]) {
-                ui::drawBox(janela_, {x + 5, y + 8, 7, 7}, ui::colors::accent);
-            }
-            ui::drawText(janela_, fonte_, nomesModalidades[indice], 12, x + 22, y,
-                         ui::colors::text);
-        }
-        ui::drawButton(janela_, fonte_, {250, 590, 340, 42}, "Cadastrar quadra");
-        ui::drawText(janela_, fonte_, "Quadras cadastradas", 15, 640, 75,
-                     ui::colors::muted);
-        listaA_.draw(janela_, fonte_);
-        ui::drawButton(janela_, fonte_, {640, 555, 440, 42},
-                       "Ativar / inativar quadra selecionada", ui::colors::selection);
-    } else if (tela_ == Tela::NovaReserva) {
-        ui::drawText(janela_, fonte_, "Selecione um cliente", 14, 245, 85,
-                     ui::colors::muted);
-        listaA_.draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Selecione uma quadra", 14, 660, 85,
-                     ui::colors::muted);
-        listaB_.draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Data", 13, 250, 372, ui::colors::muted);
-        campos_[7].draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Inicio (0-23)", 13, 450, 372, ui::colors::muted);
-        campos_[8].draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Duracao (horas)", 13, 560, 372,
-                     ui::colors::muted);
-        campos_[9].draw(janela_, fonte_);
-        ui::drawButton(janela_, fonte_, {250, 475, 230, 44}, "Criar reserva");
-    } else if (tela_ == Tela::Reservas) {
-        ui::drawText(janela_, fonte_, "Reservas dos clientes cadastrados", 14,
-                     245, 75, ui::colors::muted);
-        listaA_.draw(janela_, fonte_);
-        ui::drawButton(janela_, fonte_, {250, 570, 180, 42}, "Concluir");
-        ui::drawButton(janela_, fonte_, {445, 570, 180, 42}, "Registrar falta",
-                       ui::colors::warning);
-        ui::drawButton(janela_, fonte_, {640, 570, 180, 42}, "Cancelar",
-                       ui::colors::danger);
-    } else if (tela_ == Tela::Avaliacoes) {
-        ui::drawText(janela_, fonte_, "Reservas concluidas sem avaliacao", 14,
-                     245, 75, ui::colors::muted);
-        listaA_.draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Nota", 13, 250, 388, ui::colors::muted);
-        campos_[10].draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Comentario", 13, 350, 388,
-                     ui::colors::muted);
-        campos_[11].draw(janela_, fonte_);
-        ui::drawButton(janela_, fonte_, {800, 410, 280, 40}, "Enviar avaliacao");
-        ui::drawText(janela_, fonte_, "Avaliacoes registradas", 14, 245, 475,
-                     ui::colors::muted);
-        listaB_.draw(janela_, fonte_);
-    } else if (tela_ == Tela::Manutencao) {
-        ui::drawText(janela_, fonte_, "Quadra", 14, 245, 85, ui::colors::muted);
-        listaA_.draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Manutencoes", 14, 660, 85,
-                     ui::colors::muted);
-        listaB_.draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Inicio", 13, 250, 347, ui::colors::muted);
-        campos_[12].draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Fim", 13, 450, 347, ui::colors::muted);
-        campos_[13].draw(janela_, fonte_);
-        ui::drawText(janela_, fonte_, "Motivo", 13, 650, 347, ui::colors::muted);
-        campos_[14].draw(janela_, fonte_);
-        ui::drawButton(janela_, fonte_, {250, 430, 240, 42}, "Registrar manutencao",
-                       ui::colors::danger);
-        ui::drawButton(janela_, fonte_, {510, 430, 360, 42},
-                       "Encerrar manutencao selecionada", ui::colors::selection);
+void App::desenharQuadras() {
+    texto(janela_, "Quadras", 26, 230, 24, cor::texto, true);
+    retangulo(janela_, {230, 80, 340, 526}, cor::painel);
+    texto(janela_, "Nova quadra", 18, 250, 86, cor::texto, true);
+    texto(janela_, "Nome", 14, 250, 106, cor::textoFraco);
+    texto(janela_, "Preço por hora (R$)", 14, 250, 160, cor::textoFraco);
+    texto(janela_, "Localização", 14, 400, 160, cor::textoFraco);
+    qNome_.desenhar(janela_, relogio_);
+    qPreco_.desenhar(janela_, relogio_);
+    qLocal_.desenhar(janela_, relogio_);
+
+    texto(janela_, "Categoria", 14, 250, 216, cor::textoFraco);
+    for (int i = 0; i < 4; i++) {
+        qCategorias_[i].desenhar(janela_);
+    }
+    texto(janela_, "Política de cancelamento", 14, 250, 328, cor::textoFraco);
+    for (int i = 0; i < 3; i++) {
+        qPoliticas_[i].desenhar(janela_);
+    }
+    texto(janela_, "Modalidades (ao menos uma)", 14, 250, 418, cor::textoFraco);
+    for (int i = 0; i < 7; i++) {
+        qModalidades_[i].desenhar(janela_);
+    }
+
+    qBotao_.desenhar(janela_);
+    qLista_.desenhar(janela_);
+    qAlternar_.desenhar(janela_);
+    qAplicar_.desenhar(janela_);
+
+    // Estratégia de preço (Strategy): vale para a quadra selecionada na lista
+    texto(janela_, "Estratégia de preço (vale para as próximas reservas)", 14, 590, 484,
+          cor::textoFraco);
+    for (int i = 0; i < 3; i++) {
+        qEstrategias_[i].desenhar(janela_);
+    }
+
+    // Detalhes da quadra selecionada na lista
+    retangulo(janela_, {590, 386, 490, 88}, cor::painel);
+    const Quadra* q = sistema_.buscarQuadra(qLista_.selecionadoId());
+    if (q == nullptr) {
+        texto(janela_, "Clique em uma quadra para ver os detalhes.", 14, 602, 420, cor::textoFraco);
+    } else {
+        texto(janela_, "Local: " + q->getLocalizacao() + "  |  " +
+                           notaDaQuadra(sistema_, q->getId()) + "  |  reclamações: " +
+                           std::to_string(q->getReclamacoes()),
+              13, 602, 392, cor::texto);
+        sf::Text tipos = criarTexto(
+            ajustar(sfStr("Modalidades: " + q->tiposComoTexto()), 13, 466), 13);
+        tipos.setFillColor(cor::texto);
+        tipos.setPosition({602, 412});
+        janela_.draw(tipos);
+        texto(janela_, "Cancelamento " + q->getPolitica()->getNome() + ": " +
+                           q->getPolitica()->getDescricao(),
+              13, 602, 432, cor::textoFraco);
+        texto(janela_, "Preço: " + q->getEstrategia()->getNome() + " (" +
+                           q->getEstrategia()->getDescricao() + ")",
+              13, 602, 452, cor::textoFraco);
     }
 }
 
+void App::desenharNovaReserva() {
+    texto(janela_, "Nova reserva", 26, 230, 24, cor::texto, true);
+    texto(janela_, "1. Escolha o cliente", 15, 230, 82, cor::textoFraco);
+    texto(janela_, "2. Escolha a quadra", 15, 660, 82, cor::textoFraco);
+    rClientes_.desenhar(janela_);
+    rQuadras_.desenhar(janela_);
+
+    texto(janela_, "3. Data, horário e duração", 15, 230, 328, cor::textoFraco);
+    texto(janela_, "Data", 14, 230, 348, cor::textoFraco);
+    texto(janela_, "Início (hora)", 14, 420, 348, cor::textoFraco);
+    texto(janela_, "Duração (h)", 14, 560, 348, cor::textoFraco);
+    rData_.desenhar(janela_, relogio_);
+    rHora_.desenhar(janela_, relogio_);
+    rDuracao_.desenhar(janela_, relogio_);
+
+    // Valor estimado ao vivo (usa o polimorfismo de Quadra::calcularValorReserva)
+    std::string estimado = "Valor estimado: -";
+    std::string cupom = "";
+    const Quadra* quadra = sistema_.buscarQuadra(rQuadras_.selecionadoId());
+    const Cliente* cliente = sistema_.buscarCliente(rClientes_.selecionadoId());
+    int inicio = 0;
+    int duracao = 1;
+    bool inicioOk = lerInteiro(rHora_.valor(), inicio);
+    if (!rDuracao_.valor().empty()) {
+        lerInteiro(rDuracao_.valor(), duracao);
+    }
+    if (quadra != nullptr && inicioOk && inicio <= 23 && duracao >= 1 && inicio + duracao <= 24) {
+        double valor = quadra->calcularValorReserva(duracao, inicio);
+        if (cliente != nullptr && cliente->getDescontoProximaReserva() > 0) {
+            int desconto = cliente->getDescontoProximaReserva();
+            valor = valor * (100 - desconto) / 100.0;
+            cupom = "Cupom de " + std::to_string(desconto) + "% será aplicado.";
+        }
+        estimado = "Valor estimado: " + dinheiro(valor);
+    }
+    texto(janela_, estimado, 20, 710, 376, cor::ok, true);
+    texto(janela_, cupom, 15, 710, 408, cor::ok);
+
+    rBotao_.desenhar(janela_);
+    texto(janela_,
+          "Duração em branco = 1 hora.  Não dá para reservar datas passadas, quadra em manutenção ou inativa,",
+          14, 230, 505, cor::textoFraco);
+    texto(janela_, "nem cliente bloqueado. A quadra também não pode ter dois horários sobrepostos no mesmo dia.",
+          14, 230, 525, cor::textoFraco);
+}
+
+void App::desenharReservas() {
+    texto(janela_, "Reservas", 26, 230, 24, cor::texto, true);
+    texto(janela_,
+          "Concluir e Registrar falta só valem para reservas que já começaram (veja a data e a hora na lateral).",
+          13, 230, 57, cor::textoFraco);
+    vLista_.desenhar(janela_);
+    vConcluir_.desenhar(janela_);
+    vFalta_.desenhar(janela_);
+    vCancelar_.desenhar(janela_);
+}
+
+void App::desenharAvaliacoes() {
+    texto(janela_, "Avaliações", 26, 230, 24, cor::texto, true);
+    texto(janela_, "1. Escolha a reserva concluída", 15, 230, 82, cor::textoFraco);
+    texto(janela_, "Avaliações recebidas", 15, 660, 82, cor::textoFraco);
+    aReservas_.desenhar(janela_);
+    aLista_.desenhar(janela_);
+
+    texto(janela_, "2. Dê a nota e, se quiser, um comentário", 15, 230, 295, cor::textoFraco);
+    aNota_.desenhar(janela_, relogio_);
+    aComentario_.desenhar(janela_, relogio_);
+    aBotao_.desenhar(janela_);
+
+    texto(janela_, "Quadras: nota média e situação", 15, 230, 385, cor::textoFraco);
+    aQuadras_.desenhar(janela_);
+    texto(janela_,
+          "Nota 1 ou 2: o cliente ganha cupom de 15%. Com 3 reclamações a quadra entra em revisão (inativa).",
+          13, 230, 588, cor::textoFraco);
+    texto(janela_, "Destaque: nota média de 4,5 ou mais com pelo menos 3 avaliações.", 13, 230, 602,
+          cor::textoFraco);
+}
+
+void App::desenharManutencao() {
+    texto(janela_, "Manutenção de quadras", 26, 230, 24, cor::texto, true);
+    texto(janela_, "1. Escolha a quadra", 15, 230, 82, cor::textoFraco);
+    texto(janela_, "Manutenções registradas", 15, 660, 82, cor::textoFraco);
+    mQuadras_.desenhar(janela_);
+    mLista_.desenhar(janela_);
+
+    texto(janela_, "2. Período e motivo", 15, 230, 322, cor::textoFraco);
+    mInicio_.desenhar(janela_, relogio_);
+    mFim_.desenhar(janela_, relogio_);
+    mMotivo_.desenhar(janela_, relogio_);
+    mBotao_.desenhar(janela_);
+    mEncerrar_.desenhar(janela_);
+
+    texto(janela_, "Ao registrar: a quadra deixa de aceitar reservas nesse período e as reservas", 14,
+          230, 480, cor::textoFraco);
+    texto(janela_, "confirmadas dentro do período são canceladas com reembolso total; os clientes ganham cupom de 10%.",
+          14, 230, 500, cor::textoFraco);
+}
+
+// A mensagem some sozinha depois de 8 segundos. Se for longa, usa duas linhas.
 void App::desenharStatus() {
-    ui::drawBox(janela_, {230, 710, 950, 34}, ui::colors::panel);
-    ui::drawText(janela_, fonte_, mensagem_, 13, 245, 718,
-                 mensagemSucesso_ ? ui::colors::successText : ui::colors::errorText);
-}
+    if (msg_.empty()) {
+        return;
+    }
+    if (msgRelogio_.getElapsedTime().asSeconds() > 8.f) {
+        msg_ = "";
+        return;
+    }
+    retangulo(janela_, {230, 620, 850, 52}, cor::painel);
+    retangulo(janela_, {230, 620, 5, 52}, msgOk_ ? cor::ok : cor::erro);
 
-void App::desenhar() {
-    janela_.clear(ui::colors::background);
-    desenharLateral();
-    desenharTela();
-    desenharStatus();
-    janela_.display();
+    sf::Color corTexto = msgOk_ ? cor::ok : cor::erro;
+    std::string resto;
+    std::string linha1 = primeiraLinha(msg_, 820, resto);
+    if (resto.empty()) {
+        sf::Text t = criarTexto(ajustar(sfStr(linha1), 16, 820), 16);
+        t.setFillColor(corTexto);
+        t.setPosition({248, 635});
+        janela_.draw(t);
+    } else {
+        sf::Text t1 = criarTexto(sfStr(linha1), 16);
+        t1.setFillColor(corTexto);
+        t1.setPosition({248, 626});
+        janela_.draw(t1);
+        sf::Text t2 = criarTexto(ajustar(sfStr(resto), 16, 820), 16);
+        t2.setFillColor(corTexto);
+        t2.setPosition({248, 647});
+        janela_.draw(t2);
+    }
 }
