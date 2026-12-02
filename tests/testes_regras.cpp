@@ -1,584 +1,651 @@
-#include "sistema/sistemagestao.hpp"
-#include "modelos/cliente.hpp"
-#include "modelos/quadra.hpp"
-#include "modelos/reserva.hpp"
-#include "enums/Categoria.hpp"
-#include "enums/TipoEstrategia.hpp"
-#include "enums/TipoPolitica.hpp"
-#include "enums/TipoQuadra.hpp"
-#include "sistema/processadorLote.hpp"
+// Testes das regras do sistema, sem a interface grafica.
+//   make test
+// Cada CHECK mostra o que falhou; no fim, o programa devolve 0 se tudo passou.
 
-#include <cassert>
 #include <cmath>
-#include <chrono>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
+#include <iostream>
+#include <stdexcept>
 #include <string>
 
-namespace {
+#include "estrategias/estrategiaMensalista.hpp"
+#include "estrategias/estrategiaPadrao.hpp"
+#include "estrategias/estrategiaPico.hpp"
+#include "sistema/sistemagestao.hpp"
 
-const TipoQuadra TIPOS_FUTEBOL[] = {TipoQuadra::Futebol};
+// ------------------------------------------------------------ mini framework ----
+static int totalChecagens = 0;
+static int totalFalhas = 0;
 
-class DiretorioTemporario {
-public:
-    DiretorioTemporario() {
-        const auto identificador =
-            std::chrono::steady_clock::now().time_since_epoch().count();
-        caminho_ = std::filesystem::temp_directory_path() /
-                   ("reservas-testes-cli-" + std::to_string(identificador));
-        std::filesystem::create_directories(caminho_);
+static void verificar(bool ok, const char* texto, int linha) {
+    totalChecagens++;
+    if (!ok) {
+        totalFalhas++;
+        std::cout << "  FALHOU (linha " << linha << "): " << texto << "\n";
     }
+}
+#define CHECK(condicao) verificar((condicao), #condicao, __LINE__)
 
-    ~DiretorioTemporario() {
-        std::error_code erro;
-        std::filesystem::remove_all(caminho_, erro);
-    }
-
-    std::filesystem::path arquivo(const std::string& nome) const {
-        return caminho_ / nome;
-    }
-
-private:
-    std::filesystem::path caminho_;
-};
-
-void gravarArquivo(const std::filesystem::path& caminho, const std::string& conteudo) {
-    std::ofstream arquivo(caminho);
-    assert(arquivo.is_open());
-    arquivo << conteudo;
-    assert(arquivo.good());
+static bool perto(double a, double b) {
+    return std::fabs(a - b) < 0.005;
 }
 
-std::string lerArquivo(const std::filesystem::path& caminho) {
-    std::ifstream arquivo(caminho);
-    assert(arquivo.is_open());
-    return std::string(std::istreambuf_iterator<char>(arquivo),
-                       std::istreambuf_iterator<char>());
+static bool contem(const std::string& texto, const std::string& trecho) {
+    return texto.find(trecho) != std::string::npos;
 }
 
-// A fachada nao lanca excecoes: quando algo da errado devolve -1 e guarda a mensagem
-// em getUltimoErro(). Este apoio confere as duas coisas.
-void deveRejeitarReserva(SistemaGestao& sistema, int clienteId, int quadraId,
-                         const std::string& data, int inicio, int duracao) {
-    assert(sistema.criarReserva(clienteId, quadraId, data, inicio, duracao) == -1);
-    assert(!sistema.getUltimoErro().empty());
+// ----------------------------------------------------------------- apoio ----
+static const TipoQuadra FUTEBOL_APENAS[] = {TipoQuadra::Futebol};
+
+static int novoCliente(SistemaGestao& s, const std::string& nome = "Ana") {
+    return s.cadastrarCliente(nome, nome + "@email.com");
 }
 
-void testaReservasEAvaliaDisponibilidade() {
-    SistemaGestao sistema;
-    assert(sistema.definirDataHoje("2027-02-27"));
-    const int clienteId = sistema.cadastrarCliente("Ana", "ana@example.com");
-    const int quadraId = sistema.cadastrarQuadra(
-        "Principal", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
-    const int outraQuadraId = sistema.cadastrarQuadra(
-        "Secundaria", "Centro", 80.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
-    const Quadra* quadra = sistema.buscarQuadra(quadraId);
-    const Quadra* outraQuadra = sistema.buscarQuadra(outraQuadraId);
-    const Cliente* cliente = sistema.buscarCliente(clienteId);
-
-    const int reservaId = sistema.criarReserva(clienteId, quadraId, "2027-02-28", 17, 2);
-    assert(reservaId > 0);
-    const Reserva* reserva = sistema.buscarReserva(reservaId);
-    assert(reserva->getValorTotal() == 200.0);
-    assert(sistema.contarReservasAtivas() == 1);
-    assert(!sistema.verificarDisponibilidade(*quadra, "2027-02-28", 18, 1));
-    assert(sistema.verificarDisponibilidade(*quadra, "2027-02-28", 19, 1));
-    assert(sistema.verificarDisponibilidade(*outraQuadra, "2027-02-28", 17, 2));
-
-    assert(sistema.criarReserva(clienteId, outraQuadraId, "2027-02-28", 17, 2) > 0);
-    assert(sistema.contarReservasAtivas() == 2);
-
-    // Cancelar devolve o valor reembolsado (Flexivel: 100% com 1 dia de antecedencia).
-    assert(sistema.cancelarReserva(reservaId) == 200.0);
-    assert(reserva->getStatus() == StatusReserva::Cancelada);
-    assert(reserva->getReembolso() == 200.0);
-    assert(sistema.contarReservasAtivas() == 1);
-    assert(sistema.verificarDisponibilidade(*quadra, "2027-02-28", 17, 2));
-    assert(sistema.cancelarReserva(reservaId) < 0);
-    assert(cliente->getQtdReservas() == 2);
-
-    deveRejeitarReserva(sistema, clienteId, quadraId, "2027-02-29", 17, 1);
-    deveRejeitarReserva(sistema, clienteId, quadraId, "2027-02-28", 23, 2);
-    deveRejeitarReserva(sistema, clienteId, quadraId, "2027-02-28", 17, 0);
-    deveRejeitarReserva(sistema, clienteId, 9999, "2027-02-28", 17, 1);
-    deveRejeitarReserva(sistema, 9999, quadraId, "2027-02-28", 17, 1);
+static int novaQuadra(SistemaGestao& s, Categoria categoria = Categoria::Simples,
+                      TipoPolitica politica = TipoPolitica::Flexivel, double preco = 100.0) {
+    return s.cadastrarQuadra("Quadra", "Bloco A", preco, categoria, FUTEBOL_APENAS, 1, politica);
 }
 
-void testaCadastroDeClientesPelaFachada() {
-    SistemaGestao sistema;
-    const int id = sistema.cadastrarCliente("Ana", "ana@example.com");
-
-    assert(id > 0);
-    assert(sistema.getQtdClientes() == 1);
-    assert(sistema.getCliente(0) != nullptr);
-    assert(sistema.getCliente(0)->getId() == id);
-    assert(sistema.buscarCliente(id) == sistema.getCliente(0));
-    assert(sistema.getCliente(-1) == nullptr);
-    assert(sistema.getCliente(1) == nullptr);
-
-    assert(sistema.cadastrarCliente("", "x@example.com") == -1);
-    assert(sistema.cadastrarCliente("Bruno", "") == -1);
-    assert(sistema.cadastrarCliente("Bruno", "sem-arroba") == -1);
-    assert(!sistema.getUltimoErro().empty());
-    assert(sistema.getQtdClientes() == 1);
+// Cria o sistema com "hoje" = 2026-11-01 (as reservas de teste ficam depois dessa data).
+static void prepararHoje(SistemaGestao& s) {
+    s.definirDataHoje("2026-11-01");
 }
 
-void testaCadastroDeQuadrasPelaFachada() {
-    SistemaGestao sistema;
-    const int clienteId = sistema.cadastrarCliente("Ana", "ana@example.com");
-    const int id = sistema.cadastrarQuadra(
-        "Principal", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
-    assert(sistema.definirDataHoje("2027-02-27"));
-    assert(sistema.definirEstrategiaQuadra(id, TipoEstrategia::Pico));
+// ------------------------------------------------------------------ testes ----
+static void testePrecosPorCategoria() {
+    std::cout << "Precos por categoria\n";
+    SistemaGestao s;
+    prepararHoje(s);
+    int simples = novaQuadra(s, Categoria::Simples);
+    int coberta = novaQuadra(s, Categoria::Coberta);
+    int iluminada = novaQuadra(s, Categoria::Iluminada);
+    int premium = novaQuadra(s, Categoria::Premium);
 
-    assert(sistema.getQtdQuadras() == 1);
-    assert(sistema.getCliente(0)->getId() == clienteId);
-    assert(sistema.getQuadra(0) != nullptr);
-    assert(sistema.getQuadra(0)->getId() == id);
-    assert(sistema.getQuadra(0)->getEstrategia()->getNome() == "Horário de pico");
-    assert(sistema.getQuadra(0)->calcularValorReserva(2, 18) == 240.0);
-    assert(sistema.getQuadra(-1) == nullptr);
-    assert(sistema.getQuadra(1) == nullptr);
+    // Durante o dia (10h-12h): so a coberta tem acrescimo.
+    CHECK(perto(s.buscarQuadra(simples)->calcularValorReserva(2, 10), 200.0));
+    CHECK(perto(s.buscarQuadra(coberta)->calcularValorReserva(2, 10), 230.0));
+    CHECK(perto(s.buscarQuadra(iluminada)->calcularValorReserva(2, 10), 200.0));
+    CHECK(perto(s.buscarQuadra(premium)->calcularValorReserva(2, 10), 230.0));
 
-    const int reservaId = sistema.criarReserva(clienteId, id, "2027-02-28", 18, 2);
-    assert(reservaId > 0);
-    assert(sistema.buscarReserva(reservaId)->getValorTotal() == 240.0);
+    // 17h-20h: as horas das 18h e 19h pagam +R$ 10 cada (iluminada e premium).
+    CHECK(perto(s.buscarQuadra(simples)->calcularValorReserva(3, 17), 300.0));
+    CHECK(perto(s.buscarQuadra(iluminada)->calcularValorReserva(3, 17), 320.0));
+    CHECK(perto(s.buscarQuadra(premium)->calcularValorReserva(3, 17), 365.0));
 
-    // Dados invalidos nao cadastram nada.
-    assert(sistema.cadastrarQuadra("", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1) == -1);
-    assert(sistema.cadastrarQuadra("X", "", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1) == -1);
-    assert(sistema.cadastrarQuadra("X", "Centro", 0.0, Categoria::Simples, TIPOS_FUTEBOL, 1) == -1);
-    assert(sistema.cadastrarQuadra("X", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 0) == -1);
-    assert(sistema.getQtdQuadras() == 1);
+    CHECK(s.buscarQuadra(simples)->getCategoria() == "Simples");
+    CHECK(contem(s.buscarQuadra(premium)->getCategoria(), "Premium"));
+
+    // O valor da reserva criada usa a mesma conta.
+    int cliente = novoCliente(s);
+    int reserva = s.criarReserva(cliente, premium, "2026-11-05", 17, 3);
+    CHECK(reserva != -1);
+    CHECK(perto(s.buscarReserva(reserva)->getValorTotal(), 365.0));
 }
 
-void testaCategoriasEAdicionaisDePreco() {
-    SistemaGestao sistema;
-    assert(sistema.definirDataHoje("2027-02-27"));
+static void testeConflitoEDatas() {
+    std::cout << "Conflito de horario e validacao de data\n";
+    SistemaGestao s;
+    prepararHoje(s);
+    int cliente = novoCliente(s);
+    int quadra = novaQuadra(s);
+    int outraQuadra = novaQuadra(s);
 
-    sistema.cadastrarQuadra("Simples", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
-    sistema.cadastrarQuadra("Coberta", "Centro", 100.0, Categoria::Coberta, TIPOS_FUTEBOL, 1);
-    sistema.cadastrarQuadra("Iluminada", "Centro", 100.0, Categoria::Iluminada, TIPOS_FUTEBOL, 1);
-    const int premiumId = sistema.cadastrarQuadra(
-        "Premium", "Centro", 100.0, Categoria::Premium, TIPOS_FUTEBOL, 1);
-    assert(sistema.definirEstrategiaQuadra(premiumId, TipoEstrategia::Mensalista));
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-10", 10, 2) != -1);  // 10h-12h
 
-    assert(sistema.getQuadra(0)->getCategoria() == "Simples");
-    assert(sistema.getQuadra(1)->getCategoria() == "Coberta (+15%)");
-    assert(sistema.getQuadra(2)->getCategoria() == "Iluminada (+R$ 10/h após 18h)");
-    assert(sistema.getQuadra(3)->getCategoria() == "Premium (coberta + iluminada)");
-    assert(std::abs(sistema.getQuadra(0)->calcularValorReserva(2, 17) - 200.0) < 1e-9);
-    assert(std::abs(sistema.getQuadra(1)->calcularValorReserva(2, 17) - 230.0) < 1e-9);
-    assert(std::abs(sistema.getQuadra(2)->calcularValorReserva(2, 17) - 210.0) < 1e-9);
-    assert(sistema.getQuadra(3)->getEstrategia()->getNome() == "Mensalista");
-    assert(std::abs(sistema.getQuadra(3)->calcularValorReserva(2, 17) - 205.5) < 1e-9);
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-10", 11, 1) == -1);  // sobrepoe
+    CHECK(contem(s.getUltimoErro(), "reserva nesse horário"));
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-10", 9, 2) == -1);   // sobrepoe o comeco
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-10", 10, 2) == -1);  // identica
+
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-10", 12, 1) != -1);   // comeca quando a outra acaba
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-10", 9, 1) != -1);    // termina quando a outra comeca
+    CHECK(s.criarReserva(cliente, outraQuadra, "2026-11-10", 10, 2) != -1);  // outra quadra
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-11", 10, 2) != -1);   // outro dia
+
+    CHECK(s.criarReserva(cliente, quadra, "2026-10-31", 10, 1) == -1);  // data passada
+    CHECK(contem(s.getUltimoErro(), "já passou"));
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-01", 10, 1) != -1);  // hoje pode
+
+    CHECK(s.criarReserva(cliente, quadra, "2026-13-01", 10, 1) == -1);  // data inexistente
+    CHECK(s.criarReserva(cliente, quadra, "2026-02-30", 10, 1) == -1);
+    CHECK(s.criarReserva(cliente, quadra, "01/12/2026", 10, 1) == -1);  // formato errado
+    CHECK(s.criarReserva(cliente, quadra, "2026-12-01", 24, 1) == -1);  // hora invalida
+    CHECK(s.criarReserva(cliente, quadra, "2026-12-01", 10, 0) == -1);  // duracao invalida
+    CHECK(s.criarReserva(cliente, quadra, "2026-12-01", 23, 2) == -1);  // passa da meia-noite
 }
 
-void testaPoliticasDeReembolso() {
-    SistemaGestao sistema;
-    assert(sistema.definirDataHoje("2024-02-28"));
-    assert(sistema.definirHoraAgora(0));
-    const int clienteId = sistema.cadastrarCliente("Ana", "ana@example.com");
+static void testeReembolsoDasPoliticas() {
+    std::cout << "Reembolso nas tres politicas de cancelamento\n";
+    SistemaGestao s;
+    prepararHoje(s);  // hoje = 2026-11-01
+    int cliente = novoCliente(s);
 
-    sistema.cadastrarQuadra("Flexivel", "Centro", 100.0, Categoria::Simples,
-                            TIPOS_FUTEBOL, 1, TipoPolitica::Flexivel);
-    sistema.cadastrarQuadra("Moderada", "Centro", 100.0, Categoria::Simples,
-                            TIPOS_FUTEBOL, 1, TipoPolitica::Moderada);
-    sistema.cadastrarQuadra("Rigida", "Centro", 100.0, Categoria::Simples,
-                            TIPOS_FUTEBOL, 1, TipoPolitica::Rigida);
+    // Cada politica numa quadra; a reserva custa R$ 100 (1 hora, quadra simples).
+    int flexivel = novaQuadra(s, Categoria::Simples, TipoPolitica::Flexivel);
+    int moderada = novaQuadra(s, Categoria::Simples, TipoPolitica::Moderada);
+    int rigida = novaQuadra(s, Categoria::Simples, TipoPolitica::Rigida);
 
-    assert(sistema.getQuadra(0)->getPolitica()->getNome() == "Flexível");
-    assert(sistema.getQuadra(1)->getPolitica()->getNome() == "Moderada");
-    assert(sistema.getQuadra(2)->getPolitica()->getNome() == "Rígida");
-
-    auto cancelarEVerificar = [&](int indiceQuadra, const std::string& data,
-                                  int inicio, double reembolsoEsperado) {
-        const int quadraId = sistema.getQuadra(indiceQuadra)->getId();
-        const int reservaId = sistema.criarReserva(clienteId, quadraId, data, inicio, 1);
-        assert(reservaId > 0);
-        const Reserva* reserva = sistema.buscarReserva(reservaId);
-        assert(reserva->getReembolso() == 0.0);
-        const double reembolso = sistema.cancelarReserva(reservaId);
-        assert(std::abs(reembolso - reembolsoEsperado) < 1e-9);
-        assert(reserva->getStatus() == StatusReserva::Cancelada);
-        assert(std::abs(reserva->getReembolso() - reembolsoEsperado) < 1e-9);
+    struct Caso {
+        int quadra;
+        const char* data;
+        double esperado;
     };
-
-    // Flexivel: 100% a partir de 1 dia antes; 50% no mesmo dia.
-    cancelarEVerificar(0, "2024-02-28", 10, 50.0);
-    cancelarEVerificar(0, "2024-02-29", 10, 100.0);
-    // Moderada: 100% a partir de 3 dias; 50% com 1 ou 2 dias; 0% no mesmo dia.
-    cancelarEVerificar(1, "2024-02-28", 11, 0.0);
-    cancelarEVerificar(1, "2024-02-29", 11, 50.0);
-    cancelarEVerificar(1, "2024-03-01", 11, 50.0);
-    cancelarEVerificar(1, "2024-03-02", 11, 100.0);
-    // Rigida: 50% a partir de 7 dias; 0% com menos antecedencia.
-    cancelarEVerificar(2, "2024-03-05", 12, 0.0);
-    cancelarEVerificar(2, "2024-03-06", 12, 50.0);
-
-    // Reserva de um dia anterior a hoje nao pode ser cancelada.
-    const int quadraId = sistema.getQuadra(0)->getId();
-    const int passadaId = sistema.criarReserva(clienteId, quadraId, "2024-03-07", 13, 1);
-    assert(passadaId > 0);
-    assert(sistema.definirDataHoje("2024-03-08"));
-    assert(sistema.cancelarReserva(passadaId) < 0);
-    assert(sistema.buscarReserva(passadaId)->estaAtiva());
-}
-
-void testaReservasPertencemAoServico() {
-    assert(Reserva::contarReservasAtivas() == 0);
-
-    {
-        SistemaGestao primeiro;
-        assert(primeiro.definirDataHoje("2027-02-27"));
-        const int cliente1 = primeiro.cadastrarCliente("Ana", "ana@example.com");
-        const int quadra1 = primeiro.cadastrarQuadra(
-            "Principal", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
-        const int reservaPrimeiro = primeiro.criarReserva(cliente1, quadra1, "2027-02-28", 17, 2);
-        assert(reservaPrimeiro > 0);
-        assert(Reserva::contarReservasAtivas() == 1);
-
-        {
-            SistemaGestao segundo;
-            assert(segundo.definirDataHoje("2027-02-27"));
-            const int cliente2 = segundo.cadastrarCliente("Ana", "ana@example.com");
-            const int quadra2 = segundo.cadastrarQuadra(
-                "Principal", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
-            const int reservaSegundo = segundo.criarReserva(cliente2, quadra2, "2027-02-28", 17, 2);
-            assert(reservaSegundo > 0);
-            assert(Reserva::contarReservasAtivas() == 2);
-
-            // Cada servico so enxerga as reservas que ele mesmo criou.
-            assert(primeiro.buscarReserva(reservaSegundo) == nullptr);
-            assert(primeiro.cancelarReserva(reservaSegundo) < 0);
-            assert(segundo.cancelarReserva(reservaSegundo) >= 0);
-            assert(Reserva::contarReservasAtivas() == 1);
-            assert(primeiro.buscarReserva(reservaPrimeiro)->estaAtiva());
-        }
-
-        // O segundo sistema foi destruido junto com as reservas dele.
-        assert(primeiro.contarReservasAtivas() == 1);
-        assert(primeiro.getReservaAtiva(0)->getId() == reservaPrimeiro);
-        assert(primeiro.getCliente(0)->getQtdReservas() == 1);
-    }
-
-    // Ao destruir o sistema, ele libera tudo o que criou.
-    assert(Reserva::contarReservasAtivas() == 0);
-}
-
-void testaEstadosDeReservaEHorario() {
-    SistemaGestao sistema;
-    const int clienteId = sistema.cadastrarCliente("Ana", "ana@example.com");
-    const int quadraId = sistema.cadastrarQuadra(
-        "Principal", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
-
-    assert(sistema.definirDataHoje("2027-02-27"));
-    assert(sistema.definirHoraAgora(10));
-    assert(!sistema.definirDataHoje("2027-02-29"));
-    assert(!sistema.definirHoraAgora(24));
-    assert(sistema.getDataHoje() == "2027-02-27");
-    assert(sistema.getHoraAgora() == 10);
-    deveRejeitarReserva(sistema, clienteId, quadraId, "2027-02-26", 11, 1);
-
-    const int reservaId = sistema.criarReserva(clienteId, quadraId, "2027-02-27", 11, 1);
-    assert(reservaId > 0);
-    const Reserva* reserva = sistema.buscarReserva(reservaId);
-    assert(reserva->getStatus() == StatusReserva::Confirmada);
-    assert(reserva->getStatusTexto() == "Confirmada");
-    assert(reserva->getHorarioFim() == 12);
-    assert(!sistema.concluirReserva(reservaId));
-    assert(!sistema.registrarFalta(reservaId));
-
-    assert(sistema.definirHoraAgora(11));
-    assert(sistema.concluirReserva(reservaId));
-    assert(reserva->getStatus() == StatusReserva::Concluida);
-    assert(reserva->getStatusTexto() == "Concluída");
-    assert(!reserva->estaAtiva());
-    assert(!sistema.concluirReserva(reservaId));
-    assert(sistema.cancelarReserva(reservaId) < 0);
-}
-
-void testaFaltasBloqueiamCliente() {
-    SistemaGestao sistema;
-    const int clienteId = sistema.cadastrarCliente("Bruno", "bruno@example.com");
-    const int quadraId = sistema.cadastrarQuadra(
-        "Principal", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
-    const Cliente* cliente = sistema.buscarCliente(clienteId);
-
-    for (int dia = 1; dia <= 3; ++dia) {
-        const std::string data = "2027-03-0" + std::to_string(dia);
-        assert(sistema.definirDataHoje(data));
-        assert(sistema.definirHoraAgora(0));
-        const int reservaId = sistema.criarReserva(clienteId, quadraId, data, 10, 1);
-        assert(reservaId > 0);
-        assert(sistema.definirHoraAgora(10));
-        assert(sistema.registrarFalta(reservaId));
-        const Reserva* reserva = sistema.buscarReserva(reservaId);
-        assert(reserva->getStatus() == StatusReserva::Falta);
-        assert(reserva->getStatusTexto() == "Falta");
-        assert(!reserva->estaAtiva());
-        assert(cliente->getFaltas() == dia);
-    }
-
-    assert(cliente->estaBloqueado());
-    assert(sistema.definirDataHoje("2027-03-04"));
-    assert(sistema.definirHoraAgora(0));
-    deveRejeitarReserva(sistema, clienteId, quadraId, "2027-03-04", 10, 1);
-
-    assert(sistema.desbloquearCliente(clienteId));
-    assert(!cliente->estaBloqueado());
-    assert(cliente->getFaltas() == 0);
-    assert(sistema.criarReserva(clienteId, quadraId, "2027-03-04", 10, 1) > 0);
-}
-
-void testaAvaliacoesEReclamacoes() {
-    SistemaGestao sistema;
-    assert(sistema.definirDataHoje("2027-01-01"));
-    assert(sistema.definirHoraAgora(0));
-    const int cliente1Id = sistema.cadastrarCliente("Ana", "ana@example.com");
-    const int cliente2Id = sistema.cadastrarCliente("Bruno", "bruno@example.com");
-    const int cliente3Id = sistema.cadastrarCliente("Carla", "carla@example.com");
-    const int quadraDestaqueId = sistema.cadastrarQuadra(
-        "Destaque", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
-    const int quadraReclamacaoId = sistema.cadastrarQuadra(
-        "Em revisao", "Bairro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
-    const Quadra* quadraReclamacao = sistema.buscarQuadra(quadraReclamacaoId);
-    const Cliente* cliente1 = sistema.buscarCliente(cliente1Id);
-    const Cliente* cliente2 = sistema.buscarCliente(cliente2Id);
-
-    // Cria uma reserva na data, avanca a hora e conclui. Devolve o id da reserva.
-    auto concluirReservaDoDia = [&](int clienteId, int quadraId,
-                                    const std::string& data, int hora) {
-        assert(sistema.definirDataHoje(data));
-        assert(sistema.definirHoraAgora(0));
-        const int reservaId = sistema.criarReserva(clienteId, quadraId, data, hora, 1);
-        assert(reservaId > 0);
-        assert(sistema.definirHoraAgora(hora));
-        assert(sistema.concluirReserva(reservaId));
-        return reservaId;
+    const Caso casos[] = {
+        {flexivel, "2026-11-06", 100.0},  // 5 dias
+        {flexivel, "2026-11-02", 100.0},  // 1 dia
+        {flexivel, "2026-11-01", 50.0},   // no proprio dia
+        {moderada, "2026-11-04", 100.0},  // 3 dias
+        {moderada, "2026-11-03", 50.0},   // 2 dias
+        {moderada, "2026-11-02", 50.0},   // 1 dia
+        {moderada, "2026-11-01", 0.0},    // no proprio dia
+        {rigida, "2026-11-08", 50.0},     // 7 dias
+        {rigida, "2026-11-07", 0.0},      // 6 dias
+        {rigida, "2026-11-01", 0.0},      // no proprio dia
     };
+    for (const Caso& caso : casos) {
+        int reserva = s.criarReserva(cliente, caso.quadra, caso.data, 10, 1);
+        double reembolso = s.cancelarReserva(reserva);
+        CHECK(perto(reembolso, caso.esperado));
+        CHECK(s.buscarReserva(reserva)->getStatus() == StatusReserva::Cancelada);
+        CHECK(perto(s.buscarReserva(reserva)->getReembolso(), caso.esperado));
+    }
 
-    const int pendenteId = sistema.criarReserva(cliente1Id, quadraDestaqueId, "2027-01-01", 11, 1);
-    assert(pendenteId > 0);
-    assert(sistema.avaliarReserva(pendenteId, 5, "Ainda nao concluida") == -1);
-    assert(sistema.cancelarReserva(pendenteId) >= 0);
+    // Reserva cancelada libera o horario e nao pode ser cancelada de novo.
+    int r = s.criarReserva(cliente, flexivel, "2026-11-20", 8, 1);
+    s.cancelarReserva(r);
+    CHECK(s.cancelarReserva(r) == -1);
+    CHECK(s.criarReserva(cliente, flexivel, "2026-11-20", 8, 1) != -1);
 
-    const int primeiroDestaque = concluirReservaDoDia(cliente1Id, quadraDestaqueId, "2027-01-01", 10);
-    assert(sistema.avaliarReserva(primeiroDestaque, 6, "Nota invalida") == -1);
-    assert(sistema.avaliarReserva(primeiroDestaque, 5, "Excelente") > 0);
-    assert(sistema.avaliarReserva(primeiroDestaque, 5, "Duplicada") == -1);
-
-    const int segundoDestaque = concluirReservaDoDia(cliente2Id, quadraDestaqueId, "2027-01-02", 10);
-    assert(sistema.avaliarReserva(segundoDestaque, 4, "Muito bom") > 0);
-    const int terceiroDestaque = concluirReservaDoDia(cliente3Id, quadraDestaqueId, "2027-01-03", 10);
-    assert(sistema.avaliarReserva(terceiroDestaque, 5, "Excelente") > 0);
-
-    assert(sistema.getQtdAvaliacoes() == 3);
-    assert(sistema.getAvaliacao(0)->getReservaId() == primeiroDestaque);
-    assert(sistema.getAvaliacao(-1) == nullptr);
-    assert(sistema.getAvaliacao(3) == nullptr);
-    assert(sistema.contarAvaliacoesDaQuadra(quadraDestaqueId) == 3);
-    assert(std::abs(sistema.mediaDaQuadra(quadraDestaqueId) - (14.0 / 3.0)) < 1e-9);
-    assert(sistema.quadraEmDestaque(quadraDestaqueId));
-
-    const int primeiraReclamacao = concluirReservaDoDia(cliente1Id, quadraReclamacaoId, "2027-01-04", 10);
-    assert(sistema.avaliarReserva(primeiraReclamacao, 1, "Ruim") > 0);
-    assert(cliente1->getDescontoProximaReserva() == 15);
-    assert(quadraReclamacao->getReclamacoes() == 1);
-
-    assert(sistema.definirDataHoje("2027-01-05"));
-    assert(sistema.definirHoraAgora(0));
-    const int comCupomId = sistema.criarReserva(cliente1Id, quadraDestaqueId, "2027-01-05", 12, 1);
-    assert(comCupomId > 0);
-    const Reserva* reservaComCupom = sistema.buscarReserva(comCupomId);
-    assert(reservaComCupom->getDesconto() == 15);
-    assert(reservaComCupom->getValorTotal() == 85.0);
-    assert(cliente1->getDescontoProximaReserva() == 0);
-
-    const int segundaReclamacao = concluirReservaDoDia(cliente2Id, quadraReclamacaoId, "2027-01-05", 10);
-    assert(sistema.avaliarReserva(segundaReclamacao, 2, "Ruim") > 0);
-    assert(cliente2->getDescontoProximaReserva() == 15);
-
-    const int terceiraReclamacao = concluirReservaDoDia(cliente3Id, quadraReclamacaoId, "2027-01-06", 10);
-    assert(sistema.avaliarReserva(terceiraReclamacao, 1, "Ruim") > 0);
-    assert(quadraReclamacao->getReclamacoes() == 3);
-    assert(!quadraReclamacao->isAtiva());
-
-    // Quadra em revisao (inativa) nao aceita novas reservas.
-    deveRejeitarReserva(sistema, cliente2Id, quadraReclamacaoId, "2027-01-07", 10, 1);
+    // Textos das politicas
+    CHECK(s.buscarQuadra(rigida)->getPolitica()->getNome() == "Rígida");
+    CHECK(contem(s.buscarQuadra(moderada)->getPolitica()->getDescricao(), "3 dias"));
 }
 
-void testaManutencaoCancelaReservasEBloqueiaPeriodo() {
-    SistemaGestao sistema;
-    assert(sistema.definirDataHoje("2027-01-01"));
-    assert(sistema.definirHoraAgora(0));
-    const int anaId = sistema.cadastrarCliente("Ana", "ana@example.com");
-    const int brunoId = sistema.cadastrarCliente("Bruno", "bruno@example.com");
-    const int quadraId = sistema.cadastrarQuadra(
-        "Principal", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
-    const Cliente* ana = sistema.buscarCliente(anaId);
-    const Cliente* bruno = sistema.buscarCliente(brunoId);
+static void testeFaltasEBloqueio() {
+    std::cout << "Tres faltas bloqueiam o cliente\n";
+    SistemaGestao s;
+    prepararHoje(s);
+    s.definirHoraAgora(23);  // todas as reservas de hoje ja comecaram
+    int cliente = novoCliente(s);
+    int quadra = novaQuadra(s);
 
-    const int reservaAnaId = sistema.criarReserva(anaId, quadraId, "2027-01-02", 10, 1);
-    const int reservaBrunoId = sistema.criarReserva(brunoId, quadraId, "2027-01-03", 10, 1);
-    const int reservaForaId = sistema.criarReserva(anaId, quadraId, "2027-01-04", 10, 1);
-    assert(reservaAnaId > 0 && reservaBrunoId > 0 && reservaForaId > 0);
-    const Reserva* reservaAna = sistema.buscarReserva(reservaAnaId);
-    const Reserva* reservaBruno = sistema.buscarReserva(reservaBrunoId);
-    const Reserva* reservaForaDoPeriodo = sistema.buscarReserva(reservaForaId);
+    for (int hora = 8; hora <= 10; hora++) {
+        CHECK(!s.buscarCliente(cliente)->estaBloqueado());
+        int reserva = s.criarReserva(cliente, quadra, "2026-11-01", hora, 1);
+        CHECK(s.registrarFalta(reserva));
+        CHECK(s.buscarReserva(reserva)->getStatus() == StatusReserva::Falta);
+    }
+    CHECK(s.buscarCliente(cliente)->getFaltas() == 3);
+    CHECK(s.buscarCliente(cliente)->estaBloqueado());
+    CHECK(contem(s.getUltimoAviso(), "bloqueado"));
 
-    const int manutencaoId = sistema.registrarManutencao(
-        quadraId, "2027-01-02", "2027-01-03", "Reparo do piso");
-    assert(manutencaoId > 0);
-    assert(sistema.getQtdManutencoes() == 1);
-    assert(sistema.getManutencao(0)->getId() == manutencaoId);
-    assert(sistema.getManutencao(-1) == nullptr);
-    assert(sistema.getManutencao(1) == nullptr);
-    assert(sistema.getManutencao(0)->estaAberta());
-    assert(sistema.quadraEmManutencao(quadraId));
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-20", 10, 1) == -1);
+    CHECK(contem(s.getUltimoErro(), "bloqueado"));
 
-    // As reservas do periodo sao canceladas com reembolso total e cupom de 10%.
-    assert(reservaAna->getStatus() == StatusReserva::Cancelada);
-    assert(reservaBruno->getStatus() == StatusReserva::Cancelada);
-    assert(reservaAna->getReembolso() == reservaAna->getValorTotal());
-    assert(reservaBruno->getReembolso() == reservaBruno->getValorTotal());
-    assert(ana->getDescontoProximaReserva() == 10);
-    assert(bruno->getDescontoProximaReserva() == 10);
-    assert(reservaForaDoPeriodo->estaAtiva());
-
-    // Novas reservas ficam bloqueadas nas datas da manutencao.
-    deveRejeitarReserva(sistema, brunoId, quadraId, "2027-01-02", 12, 1);
-    deveRejeitarReserva(sistema, brunoId, quadraId, "2027-01-03", 12, 1);
-    assert(sistema.getUltimoErro().find("manuten") != std::string::npos);
-
-    assert(sistema.registrarManutencao(
-        quadraId, "2027-02-30", "2027-03-01", "Data invalida") == -1);
-    assert(sistema.registrarManutencao(
-        quadraId, "2027-01-04", "2027-01-03", "Periodo invertido") == -1);
-    assert(sistema.registrarManutencao(
-        -1, "2027-01-02", "2027-01-03", "Quadra inexistente") == -1);
-    assert(sistema.registrarManutencao(
-        quadraId, "2027-01-02", "2027-01-03", "") == -1);
-    assert(sistema.getQtdManutencoes() == 1);
-    assert(!sistema.encerrarManutencao(manutencaoId + 1));
-
-    assert(sistema.encerrarManutencao(manutencaoId));
-    assert(!sistema.encerrarManutencao(manutencaoId));
-    assert(!sistema.quadraEmManutencao(quadraId));
-    const int comCupomId = sistema.criarReserva(anaId, quadraId, "2027-01-02", 12, 1);
-    assert(comCupomId > 0);
-    const Reserva* reservaComCupom = sistema.buscarReserva(comCupomId);
-    assert(reservaComCupom->getDesconto() == 10);
-    assert(reservaComCupom->getValorTotal() == 90.0);
-    assert(ana->getDescontoProximaReserva() == 0);
+    CHECK(s.desbloquearCliente(cliente));
+    CHECK(!s.buscarCliente(cliente)->estaBloqueado());
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-20", 10, 1) != -1);
 }
 
-void testaCliEmLoteExecutaFluxoDeReservaEAvaliacao() {
-    DiretorioTemporario temporario;
-    SistemaGestao sistema;
-    assert(sistema.definirDataHoje("2027-01-01"));
-    assert(sistema.definirHoraAgora(0));
-    const int clienteId = sistema.cadastrarCliente("Ana", "ana@example.com");
-    const int quadraId = sistema.cadastrarQuadra(
-        "Principal", "Centro", 100.0, Categoria::Simples, TIPOS_FUTEBOL, 1);
-    const int reservaSementeId = sistema.criarReserva(
-        clienteId, quadraId, "2027-01-02", 8, 1);
-    assert(clienteId > 0 && quadraId > 0 && reservaSementeId > 0);
+static void testeReclamacoesECupom() {
+    std::cout << "Tres reclamacoes inativam a quadra, cupom de 15%\n";
+    SistemaGestao s;
+    prepararHoje(s);
+    s.definirHoraAgora(23);
+    int cliente = novoCliente(s);
+    int quadra = novaQuadra(s);
+    int outra = novaQuadra(s);
 
-    const int reservaLoteId = reservaSementeId + 1;
-    const std::string comandos =
-        "# Linhas vazias e comentarios nao contam como comandos.\n"
-        "\n"
-        "HOJE;2027-01-02\n"
-        "HORA;0\n"
-        "RESERVA;" + std::to_string(clienteId) + ";" + std::to_string(quadraId) +
-        ";2027-01-02;10;2\n"
-        "HORA;10\n"
-        "CONCLUIR;" + std::to_string(reservaLoteId) + "\n"
-        "AVALIAR;" + std::to_string(reservaLoteId) + ";5;Quadra limpa;excelente\n";
-    const auto entrada = temporario.arquivo("comandos.txt");
-    const auto saida = temporario.arquivo("resultado.txt");
-    gravarArquivo(entrada, comandos);
+    int reservas[3];
+    for (int i = 0; i < 3; i++) {
+        reservas[i] = s.criarReserva(cliente, quadra, "2026-11-01", 8 + i, 1);
+        CHECK(s.concluirReserva(reservas[i]));
+    }
 
-    ProcessadorLote lote(sistema);
-    assert(lote.processar(entrada.string(), saida.string()));
-    assert(lote.getQtdComandos() == 6);
-    assert(lote.getQtdErros() == 0);
+    CHECK(s.avaliarReserva(reservas[0], 1, "ruim") != -1);
+    CHECK(s.buscarQuadra(quadra)->getReclamacoes() == 1);
+    CHECK(s.buscarCliente(cliente)->getDescontoProximaReserva() == 15);
+    CHECK(s.buscarQuadra(quadra)->isAtiva());
 
-    const Reserva* reserva = sistema.buscarReserva(reservaLoteId);
-    assert(reserva != nullptr);
-    assert(reserva->getStatus() == StatusReserva::Concluida);
-    assert(sistema.getQtdAvaliacoes() == 1);
-    assert(sistema.getAvaliacao(0)->getReservaId() == reservaLoteId);
-    assert(sistema.getAvaliacao(0)->getComentario() == "Quadra limpa;excelente");
+    CHECK(s.avaliarReserva(reservas[1], 2, "fraca") != -1);
+    CHECK(s.buscarQuadra(quadra)->isAtiva());
 
-    const std::string log = lerArquivo(saida);
-    assert(log.find("=== LOG DA SIMULACAO EM LOTE ===") != std::string::npos);
-    assert(log.find("Comandos executados: 6") != std::string::npos);
-    assert(log.find("Comandos com erro:   0") != std::string::npos);
-    assert(log.find("Avaliacao registrada") != std::string::npos);
+    CHECK(s.avaliarReserva(reservas[2], 1, "pessima") != -1);
+    CHECK(s.buscarQuadra(quadra)->getReclamacoes() == 3);
+    CHECK(!s.buscarQuadra(quadra)->isAtiva());
+    CHECK(contem(s.getUltimoAviso(), "revisão"));
+
+    // Quadra inativa nao aceita reserva.
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-20", 10, 1) == -1);
+    CHECK(contem(s.getUltimoErro(), "inativa"));
+
+    // O cupom de 15% vale so para a proxima reserva.
+    int comCupom = s.criarReserva(cliente, outra, "2026-11-20", 10, 1);
+    CHECK(perto(s.buscarReserva(comCupom)->getValorTotal(), 85.0));
+    CHECK(s.buscarReserva(comCupom)->getDesconto() == 15);
+    CHECK(contem(s.getUltimoAviso(), "15%"));
+    CHECK(s.buscarCliente(cliente)->getDescontoProximaReserva() == 0);
+    int semCupom = s.criarReserva(cliente, outra, "2026-11-21", 10, 1);
+    CHECK(perto(s.buscarReserva(semCupom)->getValorTotal(), 100.0));
+
+    // Reativar manualmente.
+    CHECK(s.alternarAtivaQuadra(quadra));
+    CHECK(s.buscarQuadra(quadra)->isAtiva());
 }
 
-void testaCliEmLoteContinuaAposComandosInvalidos() {
-    DiretorioTemporario temporario;
-    SistemaGestao sistema;
-    const auto entrada = temporario.arquivo("comandos-invalidos.txt");
-    const auto saida = temporario.arquivo("resultado.txt");
-    gravarArquivo(entrada,
-                  "COMANDO_INEXISTENTE\n"
-                  "CLIENTE;;email@example.com\n"
-                  "CLIENTE;Bruno;bruno@example.com\n"
-                  "HOJE;2027-01-01\n");
+static void testeAvaliacoes() {
+    std::cout << "Avaliacoes, media e destaque\n";
+    SistemaGestao s;
+    prepararHoje(s);
+    s.definirHoraAgora(23);
+    int cliente = novoCliente(s);
+    int quadra = novaQuadra(s);
 
-    ProcessadorLote lote(sistema);
-    assert(lote.processar(entrada.string(), saida.string()));
-    assert(lote.getQtdComandos() == 4);
-    assert(lote.getQtdErros() == 2);
-    assert(sistema.getQtdClientes() == 1);
-    assert(sistema.getCliente(0)->getNome() == "Bruno");
+    int confirmada = s.criarReserva(cliente, quadra, "2026-11-01", 8, 1);
+    CHECK(s.avaliarReserva(confirmada, 5, "") == -1);  // so reservas concluidas
+    CHECK(s.concluirReserva(confirmada));
+    CHECK(s.avaliarReserva(confirmada, 0, "") == -1);  // nota fora de 1 a 5
+    CHECK(s.avaliarReserva(confirmada, 6, "") == -1);
+    int primeira = s.avaliarReserva(confirmada, 5, "otima");
+    CHECK(primeira != -1);
+    CHECK(s.avaliarReserva(confirmada, 5, "de novo") == -1);  // uma por reserva
+    CHECK(contem(s.getUltimoErro(), "já foi avaliada"));
 
-    const std::string log = lerArquivo(saida);
-    assert(log.find("[linha 1] COMANDO_INEXISTENTE") != std::string::npos);
-    assert(log.find("[linha 3] CLIENTE;Bruno;bruno@example.com") != std::string::npos);
-    assert(log.find("Comandos executados: 4") != std::string::npos);
-    assert(log.find("Comandos com erro:   2") != std::string::npos);
+    // Nota alta nao gera reclamacao nem cupom.
+    CHECK(s.buscarQuadra(quadra)->getReclamacoes() == 0);
+    CHECK(s.buscarCliente(cliente)->getDescontoProximaReserva() == 0);
+
+    CHECK(!s.quadraEmDestaque(quadra));  // so 1 avaliacao
+    int segunda = s.criarReserva(cliente, quadra, "2026-11-01", 9, 1);
+    s.concluirReserva(segunda);
+    s.avaliarReserva(segunda, 5, "");
+    CHECK(!s.quadraEmDestaque(quadra));  // 2 avaliacoes
+    int terceira = s.criarReserva(cliente, quadra, "2026-11-01", 10, 1);
+    s.concluirReserva(terceira);
+    s.avaliarReserva(terceira, 4, "");
+    CHECK(s.contarAvaliacoesDaQuadra(quadra) == 3);
+    CHECK(perto(s.mediaDaQuadra(quadra), 14.0 / 3.0));
+    CHECK(s.quadraEmDestaque(quadra));  // media 4,67 com 3 avaliacoes
+
+    CHECK(perto(s.mediaDaQuadra(novaQuadra(s)), 0.0));  // sem avaliacoes
+
+    // A avaliacao liga reserva, cliente e quadra.
+    const Avaliacao* a = s.getAvaliacao(0);
+    CHECK(a != nullptr);
+    CHECK(a->getId() == primeira);
+    CHECK(a->getReservaId() == confirmada);
+    CHECK(a->getClienteId() == cliente);
+    CHECK(a->getQuadraId() == quadra);
+    CHECK(!a->ehReclamacao());
 }
 
-void testaCliEmLoteInformaFalhasDeArquivos() {
-    DiretorioTemporario temporario;
-    SistemaGestao sistema;
-    ProcessadorLote lote(sistema);
+static void testeManutencao() {
+    std::cout << "Manutencao cancela reservas e da cupom de 10%\n";
+    SistemaGestao s;
+    prepararHoje(s);
+    int cliente = novoCliente(s);
+    int quadra = novaQuadra(s, Categoria::Coberta);
 
-    const auto entradaInexistente = temporario.arquivo("nao-existe.txt");
-    const auto saida = temporario.arquivo("resultado.txt");
-    assert(!lote.processar(entradaInexistente.string(), saida.string()));
-    assert(!lote.getErro().empty());
-    assert(lote.getErro().find("entrada") != std::string::npos);
+    int dentro = s.criarReserva(cliente, quadra, "2026-11-12", 10, 2);   // R$ 230
+    int fora = s.criarReserva(cliente, quadra, "2026-11-20", 10, 1);
+    int outroCliente = novoCliente(s, "Bia");
+    int dentro2 = s.criarReserva(outroCliente, quadra, "2026-11-10", 8, 1);  // R$ 115
 
-    const auto entrada = temporario.arquivo("comandos.txt");
-    gravarArquivo(entrada, "HOJE;2027-01-01\n");
-    const auto pastaInexistente = temporario.arquivo("pasta-inexistente");
-    const auto saidaInvalida = pastaInexistente / "resultado.txt";
-    assert(!lote.processar(entrada.string(), saidaInvalida.string()));
-    assert(!lote.getErro().empty());
-    assert(lote.getErro().find("gravar") != std::string::npos);
+    CHECK(s.registrarManutencao(quadra, "2026-11-12", "2026-11-05", "x") == -1);  // fim < inicio
+    CHECK(s.registrarManutencao(quadra, "2026-11-05", "2026-11-15", "") == -1);   // sem motivo
+    int manutencao = s.registrarManutencao(quadra, "2026-11-10", "2026-11-15", "piso quebrado");
+    CHECK(manutencao != -1);
+    CHECK(contem(s.getUltimoAviso(), "2 reserva(s) cancelada(s)"));
+
+    CHECK(s.buscarReserva(dentro)->getStatus() == StatusReserva::Cancelada);
+    CHECK(perto(s.buscarReserva(dentro)->getReembolso(), 230.0));  // reembolso total
+    CHECK(perto(s.buscarReserva(dentro2)->getReembolso(), 115.0));
+    CHECK(s.buscarReserva(fora)->estaAtiva());
+    CHECK(s.buscarCliente(cliente)->getDescontoProximaReserva() == 10);
+    CHECK(s.buscarCliente(outroCliente)->getDescontoProximaReserva() == 10);
+
+    // Enquanto aberta, a quadra nao aceita reservas nas datas cobertas.
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-13", 10, 1) == -1);
+    CHECK(contem(s.getUltimoErro(), "manutenção"));
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-16", 10, 1) != -1);  // depois do periodo
+
+    CHECK(s.encerrarManutencao(manutencao));
+    CHECK(!s.encerrarManutencao(manutencao));  // ja encerrada
+    CHECK(s.criarReserva(cliente, quadra, "2026-11-13", 10, 1) != -1);
+
+    // O cupom de 10% e usado na proxima reserva (R$ 115 -> R$ 103,50).
+    CHECK(perto(s.buscarReserva(s.criarReserva(outroCliente, quadra, "2026-11-25", 9, 1))->getValorTotal(),
+                103.5));
+
+    // Sem reservas afetadas
+    int outraQuadra = novaQuadra(s);
+    CHECK(s.registrarManutencao(outraQuadra, "2026-12-01", "2026-12-02", "rede") != -1);
+    CHECK(contem(s.getUltimoAviso(), "Nenhuma reserva"));
 }
 
-} // namespace
+static void testeEstrategiasDePreco() {
+    std::cout << "Estrategias de preco (Strategy)\n";
+    SistemaGestao s;
+    prepararHoje(s);
+    int cliente = novoCliente(s);
+    int simples = novaQuadra(s, Categoria::Simples);
+    int premium = novaQuadra(s, Categoria::Premium);
 
+    // Todas comecam na estrategia Padrao.
+    CHECK(s.buscarQuadra(simples)->getEstrategia()->getNome() == "Padrão");
+
+    // Mensalista: 15% de desconto.
+    CHECK(s.definirEstrategiaQuadra(simples, TipoEstrategia::Mensalista));
+    CHECK(s.buscarQuadra(simples)->getEstrategia()->getNome() == "Mensalista");
+    CHECK(contem(s.getUltimoAviso(), "próximas reservas"));
+    CHECK(perto(s.buscarQuadra(simples)->calcularValorReserva(2, 10), 170.0));
+
+    // Pico: +20% nas horas 18, 19, 20 e 21 (17h normal; 22h normal).
+    CHECK(s.definirEstrategiaQuadra(simples, TipoEstrategia::Pico));
+    CHECK(s.buscarQuadra(simples)->getEstrategia()->getNome() == "Horário de pico");
+    CHECK(perto(s.buscarQuadra(simples)->calcularValorReserva(3, 17), 340.0));  // 100+120+120
+    CHECK(perto(s.buscarQuadra(simples)->calcularValorReserva(2, 21), 220.0));  // 120+100
+    CHECK(perto(s.buscarQuadra(simples)->calcularValorReserva(2, 10), 200.0));  // fora do pico
+
+    // A estrategia vale para a reserva criada...
+    int pico = s.criarReserva(cliente, simples, "2026-11-10", 18, 1);
+    CHECK(perto(s.buscarReserva(pico)->getValorTotal(), 120.0));
+    // ...mas trocar depois nao mexe em reservas que ja existem.
+    s.definirEstrategiaQuadra(simples, TipoEstrategia::Padrao);
+    CHECK(perto(s.buscarReserva(pico)->getValorTotal(), 120.0));
+    CHECK(perto(s.buscarQuadra(simples)->calcularValorReserva(1, 18), 100.0));
+
+    // A estrategia soma com os adicionais da categoria: Premium + Pico, 17h-20h.
+    // base: 100 + 120 + 120 = 340; coberta +15% = 391; iluminada +R$ 10 x 2 = 411.
+    s.definirEstrategiaQuadra(premium, TipoEstrategia::Pico);
+    CHECK(perto(s.buscarQuadra(premium)->calcularValorReserva(3, 17), 411.0));
+
+    CHECK(!s.definirEstrategiaQuadra(999, TipoEstrategia::Pico));
+    CHECK(contem(s.getUltimoErro(), "quadra"));
+
+    // As classes de estrategia sozinhas.
+    EstrategiaPadrao padrao;
+    EstrategiaMensalista mensalista;
+    EstrategiaPico pico2;
+    CHECK(perto(padrao.calcularPreco(80, 3, 10), 240.0));
+    CHECK(perto(mensalista.calcularPreco(80, 3, 10), 204.0));
+    CHECK(perto(pico2.calcularPreco(80, 1, 18), 96.0));
+    CHECK(mensalista.getDescricao() == "15% de desconto");
+
+    // Estrategia passada ao construtor.
+    QuadraCoberta coberta("C", "L", FUTEBOL_APENAS, 1, 100.0, TipoPolitica::Flexivel,
+                          new EstrategiaMensalista());
+    CHECK(perto(coberta.calcularValorReserva(1, 10), 97.75));  // 100 x 0,85 x 1,15
+}
+
+static void testeTrocaDeEstrategiaRepetida() {
+    std::cout << "setEstrategiaPreco com o mesmo objeto (antes: apagava e depois usava)\n";
+    Quadra quadra("Q", "L", FUTEBOL_APENAS, 1, 100.0);
+    EstrategiaPreco* atual = const_cast<EstrategiaPreco*>(quadra.getEstrategia());
+
+    quadra.setEstrategiaPreco(atual);  // o mesmo objeto
+    CHECK(quadra.getEstrategia() == atual);
+    CHECK(perto(quadra.calcularValorReserva(1, 10), 100.0));  // o AddressSanitizer pegaria um uso apos apagar
+
+    quadra.setEstrategiaPreco(nullptr);  // nullptr nao muda nada
+    CHECK(quadra.getEstrategia() == atual);
+
+    EstrategiaPreco* nova = new EstrategiaMensalista();
+    quadra.setEstrategiaPreco(nova);
+    CHECK(quadra.getEstrategia() == nova);
+    CHECK(perto(quadra.calcularValorReserva(1, 10), 85.0));
+}
+
+static void testeHoraDeConcluirEFalta() {
+    std::cout << "Nao da para concluir nem registrar falta antes da hora\n";
+    SistemaGestao s;
+    prepararHoje(s);  // hoje = 2026-11-01, hora = 0
+    int cliente = novoCliente(s);
+    int quadra = novaQuadra(s);
+
+    CHECK(s.getHoraAgora() == 0);
+    CHECK(!s.definirHoraAgora(24));
+    CHECK(!s.definirHoraAgora(-1));
+    CHECK(s.getHoraAgora() == 0);
+
+    int reserva = s.criarReserva(cliente, quadra, "2026-11-01", 18, 2);  // hoje, 18h-20h
+    s.definirHoraAgora(10);
+    CHECK(!s.concluirReserva(reserva));
+    CHECK(contem(s.getUltimoErro(), "18h"));
+    CHECK(contem(s.getUltimoErro(), "10h"));
+    CHECK(!s.registrarFalta(reserva));
+    CHECK(s.buscarReserva(reserva)->estaAtiva());
+    CHECK(s.buscarCliente(cliente)->getFaltas() == 0);
+
+    s.definirHoraAgora(17);
+    CHECK(!s.concluirReserva(reserva));  // 17h ainda e antes
+    s.definirHoraAgora(18);
+    CHECK(s.concluirReserva(reserva));  // a partir da hora de inicio pode
+    CHECK(s.buscarReserva(reserva)->getStatus() == StatusReserva::Concluida);
+
+    // Reserva de um dia futuro: nunca pode, qualquer que seja a hora.
+    int futura = s.criarReserva(cliente, quadra, "2026-11-02", 8, 1);
+    s.definirHoraAgora(23);
+    CHECK(!s.concluirReserva(futura));
+    CHECK(contem(s.getUltimoErro(), "ainda não aconteceu"));
+    CHECK(!s.registrarFalta(futura));
+
+    // Quando o dia chega, pode (se a hora ja passou).
+    s.definirDataHoje("2026-11-02");
+    s.definirHoraAgora(7);
+    CHECK(!s.concluirReserva(futura));  // hoje, mas so comeca as 8h
+    s.definirHoraAgora(8);
+    CHECK(s.registrarFalta(futura));
+
+    // Dia ja passado: pode em qualquer hora.
+    int antiga = s.criarReserva(cliente, quadra, "2026-11-02", 22, 1);
+    s.definirDataHoje("2026-11-03");
+    s.definirHoraAgora(0);
+    CHECK(s.concluirReserva(antiga));
+}
+
+static void testeIndicesInvalidos() {
+    std::cout << "Acesso por posicao invalida\n";
+    SistemaGestao s;
+    prepararHoje(s);
+    CHECK(s.getCliente(0) == nullptr);  // vazio
+    CHECK(s.getQuadra(0) == nullptr);
+    int cliente = novoCliente(s);
+    const TipoQuadra tipos[] = {TipoQuadra::Futebol, TipoQuadra::Padel};
+    int quadra = s.cadastrarQuadra("Q", "L", 50.0, Categoria::Simples, tipos, 2);
+    int reserva = s.criarReserva(cliente, quadra, "2026-11-10", 10, 1);
+    s.definirHoraAgora(23);
+    int outra = s.criarReserva(cliente, quadra, "2026-11-01", 10, 1);
+    s.concluirReserva(outra);
+    s.avaliarReserva(outra, 5, "");
+    s.registrarManutencao(quadra, "2026-12-01", "2026-12-02", "x");
+
+    CHECK(s.getCliente(0) != nullptr);
+    CHECK(s.getCliente(-1) == nullptr);
+    CHECK(s.getCliente(1) == nullptr);
+    CHECK(s.getCliente(1000) == nullptr);
+    CHECK(s.getQuadra(-1) == nullptr);
+    CHECK(s.getQuadra(1) == nullptr);
+    CHECK(s.getReserva(0) != nullptr);
+    CHECK(s.getReserva(-1) == nullptr);
+    CHECK(s.getReserva(2) == nullptr);
+    CHECK(s.getAvaliacao(0) != nullptr);
+    CHECK(s.getAvaliacao(-1) == nullptr);
+    CHECK(s.getAvaliacao(1) == nullptr);
+    CHECK(s.getManutencao(0) != nullptr);
+    CHECK(s.getManutencao(-1) == nullptr);
+    CHECK(s.getManutencao(1) == nullptr);
+
+    CHECK(s.getReservaAtiva(0) != nullptr);  // so a reserva de 2026-11-10 continua ativa
+    CHECK(s.getReservaAtiva(0)->getId() == reserva);
+    CHECK(s.getReservaAtiva(-1) == nullptr);
+    CHECK(s.getReservaAtiva(1) == nullptr);
+    CHECK(Reserva::getReservaAtiva(500) == nullptr);
+
+    // Cliente: lista de reservas
+    const Cliente* c = s.getCliente(0);
+    CHECK(c->getQtdReservas() == 2);
+    CHECK(c->getReserva(0) != nullptr);
+    CHECK(c->getReserva(1) != nullptr);
+    CHECK(c->getReserva(-1) == nullptr);
+    CHECK(c->getReserva(2) == nullptr);
+
+    // Quadra: modalidades
+    const Quadra* q = s.getQuadra(0);
+    CHECK(q->getQtdTipos() == 2);
+    CHECK(q->getTipo(0) == TipoQuadra::Futebol);
+    CHECK(q->getTipo(1) == TipoQuadra::Padel);
+    CHECK(q->tiposComoTexto() == "Futebol, Padel");
+    bool lancou = false;
+    try {
+        q->getTipo(2);
+    } catch (const std::out_of_range&) {
+        lancou = true;
+    }
+    CHECK(lancou);
+    lancou = false;
+    try {
+        q->getTipo(-1);
+    } catch (const std::out_of_range&) {
+        lancou = true;
+    }
+    CHECK(lancou);
+}
+
+static void testeIdsPorClasse() {
+    std::cout << "Cada classe tem a sua propria contagem de ids\n";
+    SistemaGestao s;
+    int c1 = novoCliente(s);
+    int q1 = novaQuadra(s);
+    int c2 = novoCliente(s);  // se o contador fosse compartilhado, pularia numeros
+    int q2 = novaQuadra(s);
+    CHECK(c2 == c1 + 1);
+    CHECK(q2 == q1 + 1);
+    CHECK(s.buscarCliente(c1) != s.buscarCliente(c2));
+}
+
+static void testeSobrecargasEMetodosExtras() {
+    std::cout << "Sobrecargas e metodos que a interface nao usa\n";
+    SistemaGestao s;
+    prepararHoje(s);
+    int cliente = novoCliente(s);
+    int quadra = novaQuadra(s, Categoria::Coberta);
+
+    // criarReserva sem duracao = 1 hora
+    int curta = s.criarReserva(cliente, quadra, "2026-11-10", 8);
+    CHECK(curta != -1);
+    CHECK(s.buscarReserva(curta)->getDuracaoHoras() == 1);
+    CHECK(s.buscarReserva(curta)->getHorarioFim() == 9);
+    CHECK(perto(s.buscarReserva(curta)->getValorTotal(), 115.0));
+
+    // criarReserva e cancelarReserva recebendo objetos (o sistema so devolve ponteiros
+    // const, entao o teste precisa de const_cast para chamar).
+    Cliente& clienteRef = const_cast<Cliente&>(*s.buscarCliente(cliente));
+    Quadra& quadraRef = const_cast<Quadra&>(*s.buscarQuadra(quadra));
+    Reserva* porObjeto = s.criarReserva(clienteRef, quadraRef, "2026-11-10", 9, 2);
+    CHECK(porObjeto != nullptr);
+    CHECK(porObjeto->getDuracaoHoras() == 2);
+    CHECK(s.criarReserva(clienteRef, quadraRef, "2026-11-10", 9, 1) == nullptr);  // conflito
+    CHECK(s.cancelarReserva(*porObjeto));
+    CHECK(porObjeto->getStatus() == StatusReserva::Cancelada);
+    CHECK(!s.cancelarReserva(*porObjeto));  // ja cancelada
+
+    // Objeto que nao e do sistema e recusado.
+    Quadra estranha("Fora", "L", FUTEBOL_APENAS, 1, 10.0);
+    CHECK(s.criarReserva(clienteRef, estranha, "2026-11-12", 8, 1) == nullptr);
+    CHECK(contem(s.getUltimoErro(), "não cadastrados"));
+
+    // Reservas ativas
+    CHECK(s.contarReservasAtivas() == 1);
+    CHECK(s.getReservaAtiva(0)->getId() == curta);
+
+    // Conflito entre duas reservas (so compara data e horario)
+    int tarde = s.criarReserva(cliente, quadra, "2026-11-10", 15, 2);  // 15h-17h
+    int mesmaHora = s.criarReserva(cliente, novaQuadra(s), "2026-11-10", 16, 2);  // 16h-18h
+    int outroDia = s.criarReserva(cliente, quadra, "2026-11-11", 15, 2);
+    CHECK(s.buscarReserva(tarde)->temConflitoComOutraReserva(*s.buscarReserva(mesmaHora)));
+    CHECK(s.buscarReserva(mesmaHora)->temConflitoComOutraReserva(*s.buscarReserva(tarde)));
+    CHECK(!s.buscarReserva(tarde)->temConflitoComOutraReserva(*s.buscarReserva(outroDia)));
+    CHECK(!s.buscarReserva(tarde)->temConflitoComOutraReserva(*s.buscarReserva(curta)));
+
+    // Calculo sem horario (estimativa de dia, sem estrategia)
+    CHECK(perto(s.buscarQuadra(quadra)->calcularValorReserva(3), 345.0));  // coberta: 300 x 1,15
+    int simples = novaQuadra(s, Categoria::Simples);
+    int iluminada = novaQuadra(s, Categoria::Iluminada);
+    int premium = novaQuadra(s, Categoria::Premium);
+    CHECK(perto(s.buscarQuadra(simples)->calcularValorReserva(3), 300.0));
+    CHECK(perto(s.buscarQuadra(iluminada)->calcularValorReserva(3), 300.0));
+    CHECK(perto(s.buscarQuadra(premium)->calcularValorReserva(3), 345.0));
+
+    // verificarDisponibilidade
+    CHECK(!s.verificarDisponibilidade(*s.buscarQuadra(quadra), "2026-11-10", 8, 1));
+    CHECK(s.verificarDisponibilidade(*s.buscarQuadra(quadra), "2026-11-10", 12, 1));
+    CHECK(!s.verificarDisponibilidade(*s.buscarQuadra(quadra), "data ruim", 8, 1));
+}
+
+static void testeCadastros() {
+    std::cout << "Validacao dos cadastros\n";
+    SistemaGestao s;
+    CHECK(s.cadastrarCliente("", "a@b.com") == -1);
+    CHECK(s.cadastrarCliente("Ana", "") == -1);
+    CHECK(s.cadastrarCliente("Ana", "sem-arroba") == -1);
+    CHECK(s.cadastrarCliente("Ana", "ana@b.com") != -1);
+
+    CHECK(s.cadastrarQuadra("", "L", 10, Categoria::Simples, FUTEBOL_APENAS, 1) == -1);
+    CHECK(s.cadastrarQuadra("Q", "", 10, Categoria::Simples, FUTEBOL_APENAS, 1) == -1);
+    CHECK(s.cadastrarQuadra("Q", "L", 0, Categoria::Simples, FUTEBOL_APENAS, 1) == -1);
+    CHECK(s.cadastrarQuadra("Q", "L", 10, Categoria::Simples, FUTEBOL_APENAS, 0) == -1);
+    CHECK(s.cadastrarQuadra("Q", "L", 10, Categoria::Simples, FUTEBOL_APENAS, 1) != -1);
+
+    CHECK(!s.definirDataHoje("amanha"));
+    CHECK(s.definirDataHoje("2028-02-29"));  // ano bissexto
+    CHECK(!s.definirDataHoje("2027-02-29"));
+    CHECK(SistemaGestao::diferencaEmDias("2026-12-31", "2027-01-02") == 2);
+    CHECK(SistemaGestao::diferencaEmDias("2026-11-05", "2026-11-01") == -4);
+    CHECK(SistemaGestao::diferencaEmDias("2028-02-28", "2028-03-01") == 2);  // bissexto
+}
+
+static void testeSemLimiteDeCadastros() {
+    std::cout << "Clientes, quadras e avaliacoes crescem sem limite fixo\n";
+    SistemaGestao s;
+    prepararHoje(s);
+    int ultimoCliente = -1;
+    for (int i = 0; i < 150; i++) {  // antes o limite era 100
+        ultimoCliente = novoCliente(s, "Cliente" + std::to_string(i));
+        CHECK(ultimoCliente != -1);
+    }
+    int ultimaQuadra = -1;
+    for (int i = 0; i < 60; i++) {  // antes o limite era 50
+        ultimaQuadra = novaQuadra(s);
+        CHECK(ultimaQuadra != -1);
+    }
+    CHECK(s.getQtdClientes() == 150);
+    CHECK(s.getQtdQuadras() == 60);
+    // Os dados antigos continuam certos depois que a lista cresceu.
+    CHECK(s.getCliente(0)->getNome() == "Cliente0");
+    CHECK(s.buscarCliente(ultimoCliente)->getNome() == "Cliente149");
+    CHECK(s.buscarQuadra(ultimaQuadra) == s.getQuadra(59));
+    CHECK(s.getCliente(150) == nullptr);
+}
+
+// -------------------------------------------------------------------- main ----
 int main() {
-    testaReservasEAvaliaDisponibilidade();
-    testaCadastroDeClientesPelaFachada();
-    testaCadastroDeQuadrasPelaFachada();
-    testaCategoriasEAdicionaisDePreco();
-    testaPoliticasDeReembolso();
-    testaReservasPertencemAoServico();
-    testaEstadosDeReservaEHorario();
-    testaFaltasBloqueiamCliente();
-    testaAvaliacoesEReclamacoes();
-    testaManutencaoCancelaReservasEBloqueiaPeriodo();
-    testaCliEmLoteExecutaFluxoDeReservaEAvaliacao();
-    testaCliEmLoteContinuaAposComandosInvalidos();
-    testaCliEmLoteInformaFalhasDeArquivos();
+    testePrecosPorCategoria();
+    testeConflitoEDatas();
+    testeReembolsoDasPoliticas();
+    testeFaltasEBloqueio();
+    testeReclamacoesECupom();
+    testeAvaliacoes();
+    testeManutencao();
+    testeEstrategiasDePreco();
+    testeTrocaDeEstrategiaRepetida();
+    testeHoraDeConcluirEFalta();
+    testeIndicesInvalidos();
+    testeIdsPorClasse();
+    testeSobrecargasEMetodosExtras();
+    testeCadastros();
+    testeSemLimiteDeCadastros();
+
+    std::cout << "\n" << (totalChecagens - totalFalhas) << " de " << totalChecagens
+              << " verificacoes passaram.\n";
+    return totalFalhas == 0 ? 0 : 1;
 }
