@@ -5,6 +5,9 @@
 
 class Reserva;
 
+// Mantém os dados de identificação, o histórico de reservas, as faltas
+// sem aviso e o eventual cupom para a próxima reserva. A classe não é
+// proprietária dos objetos Reserva apontados pelo histórico.
 class Cliente {
 public:
     // Com este numero de faltas sem aviso o cliente fica bloqueado.
@@ -12,7 +15,12 @@ public:
     static const int MAX_RESERVAS = 500;
 
     // O id e gerado automaticamente.
+
     Cliente(const std::string& nome, const std::string& email);
+    Cliente(const Cliente&) = delete;
+    Cliente& operator=(const Cliente&) = delete;
+    Cliente(Cliente&&) = delete;
+    Cliente& operator=(Cliente&&) = delete;
 
     int getId() const;
     std::string getNome() const;
@@ -21,22 +29,28 @@ public:
     // Reservas do cliente (so guarda referencias: quem libera a memoria
     // das reservas e o SistemaGestao).
     int getQtdReservas() const;
-    Reserva* getReserva(int indice) const;  // nullptr se o indice for invalido
-    void adicionarReserva(Reserva* reserva);
-
+    const Reserva* getReserva(int indice) const;  // acesso somente para leitura
     // Faltas sem aviso
     int getFaltas() const;
-    void registrarFalta();
-    void zerarFaltas();
     bool estaBloqueado() const;
 
     // Cupom de desconto (em %) que vale para a proxima reserva.
     int getDescontoProximaReserva() const;
-    void setDescontoProximaReserva(int percentual);
-    // So troca o cupom se o novo for maior que o que o cliente ja tem.
-    void receberCupom(int percentual);
 
 private:
+    // Alteracoes de estado ficam restritas aos objetos que aplicam as regras.
+    friend class Reserva;
+    friend class ServicoReservas;
+    friend class ServicoClientes;
+    friend class ServicoAvaliacoes;
+
+    void adicionarReserva(Reserva* reserva);
+    void removerReserva(Reserva* reserva);  // remove uma referencia sem destruir a reserva
+    void registrarFalta();
+    void zerarFaltas();
+    void setDescontoProximaReserva(int percentual);
+    void receberCupom(int percentual);
+
     int id_;
     std::string nome_;
     std::string email_;
