@@ -9,7 +9,7 @@ class Relogio {
 public:
     Relogio();
 
-    bool definirData(const std::string& data);  // AAAA-MM-DD; false se for invalida
+    bool definirData(const std::string& data);  // formato interno DD/MM/AAAA; false se for invalida
     std::string getData() const;
     bool definirHora(int hora);  // 0 a 23; false se for invalida
     int getHora() const;
