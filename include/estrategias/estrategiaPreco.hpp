@@ -19,7 +19,7 @@ public:
     virtual std::string getNome() const = 0;
     virtual std::string getDescricao() const = 0;
 };
-//ponteiro inteligente para a função que cria a estratégia de preço com base no tipo fornecido
+
 std::unique_ptr<EstrategiaPreco> criarEstrategia(TipoEstrategia tipo);
 
 #endif
