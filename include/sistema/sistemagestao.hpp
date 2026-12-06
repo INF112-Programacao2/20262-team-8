@@ -1,7 +1,10 @@
 #ifndef SISTEMA_GESTAO_HPP
 #define SISTEMA_GESTAO_HPP
 
+#include <exception>
 #include <string>
+#include <utility>
+#include "sistema/excecoes.hpp"
 #include "enums/Categoria.hpp"
 #include "enums/TipoEstrategia.hpp"
 #include "modelos/avaliacao.hpp"
@@ -27,9 +30,15 @@
 // de erro fica guardada: use getUltimoErro().
 // Quando uma operacao causa efeitos em outras classes (cupom, cancelamentos...),
 // a explicacao fica em getUltimoAviso().
+// A interface gráfica, o processamento em lote e os testes utilizam esta
+// classe como ponto de entrada. As regras de negócio são delegadas aos
+// serviços especializados, que administram os objetos do domínio.
 class SistemaGestao {
 public:
     SistemaGestao();
+
+    // Cadastra os cinco espacos padrao da UFV (usado pela GUI e pelo modo headless).
+    void cadastrarEspacosUFV();
 
     // ----- Data e hora de "agora" (o sistema nao le o relogio do computador) -----
     // A hora decide se uma reserva de hoje ja comecou (para concluir ou registrar falta).
@@ -40,10 +49,14 @@ public:
 
     // ----- Cadastros (devolvem o id criado, ou -1 se der erro) -----
     int cadastrarCliente(const std::string& nome, const std::string& email);
+    int cadastrarClienteContato(const std::string& nome, const std::string& contato);
     int cadastrarQuadra(const std::string& nome, const std::string& localizacao,
                         double precoHora, Categoria categoria, const TipoQuadra tipos[],
                         int qtdTipos, TipoPolitica politica = TipoPolitica::Flexivel);
     bool alternarAtivaQuadra(int quadraId);
+    bool definirPrecoQuadra(int quadraId, double precoHora);
+    bool editarQuadra(int quadraId, const std::string& nome, const std::string& localizacao, double precoHora);
+    bool excluirQuadra(int quadraId);
     // Troca a estrategia de preco da quadra (vale para as proximas reservas).
     bool definirEstrategiaQuadra(int quadraId, TipoEstrategia tipo);
     bool desbloquearCliente(int clienteId);
@@ -51,6 +64,7 @@ public:
     // ----- Reservas -----
     // Sobrecarga: sem duracao, a reserva dura 1 hora (padrao).
     int criarReserva(int clienteId, int quadraId, const std::string& data, int horarioInicio);
+
     int criarReserva(int clienteId, int quadraId, const std::string& data, int horarioInicio,
                      int duracao);
     // Mesma coisa, recebendo os objetos (eles precisam estar cadastrados neste sistema).
@@ -74,6 +88,7 @@ public:
 
     // ----- Avaliacoes -----
     int avaliarReserva(int reservaId, int nota, const std::string& comentario);
+    int avaliarQuadra(int clienteId, int quadraId, int nota, const std::string& comentario);
     double mediaDaQuadra(int quadraId) const;  // 0 se nao houver avaliacoes
     int contarAvaliacoesDaQuadra(int quadraId) const;
     bool quadraEmDestaque(int quadraId) const;
@@ -106,13 +121,30 @@ public:
 
     std::string getUltimoErro() const;
     std::string getUltimoAviso() const;
+    void limparMensagens();  // inicia uma nova operacao sem herdar avisos anteriores
 
-    static bool dataValida(const std::string& data);  // formato AAAA-MM-DD
+    static bool dataValida(const std::string& data);  // formato interno AAAA-MM-DD
     // Quantos dias de "de" ate "ate" (negativo se "ate" for antes). Datas devem ser validas.
     static int diferencaEmDias(const std::string& de, const std::string& ate);
 
 private:
-    // Impede copia do sistema (os servicos sao donos dos objetos criados com new).
+    // a interface pública compatível com os retornos -1/false/nullptr.
+    template <typename Resultado, typename Operacao>
+    Resultado executarOperacao(Operacao&& operacao, Resultado valorFalha) {
+        mensagens_.limpar();
+        try {
+            return std::forward<Operacao>(operacao)();
+        } catch (const ErroSistema& erro) {
+            mensagens_.erro(erro.what());
+        } catch (const std::exception& erro) {
+            mensagens_.erro(std::string("Erro inesperado: ") + erro.what());
+        } catch (...) {
+            mensagens_.erro("Erro inesperado de origem desconhecida.");
+        }
+        return valorFalha;
+    }
+
+    // Impede copia do sistema (os servicos sao donos dos objetos criados com unique_ptr).
     SistemaGestao(const SistemaGestao&);
     SistemaGestao& operator=(const SistemaGestao&);
 
