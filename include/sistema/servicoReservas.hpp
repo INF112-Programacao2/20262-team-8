@@ -11,11 +11,13 @@
 #include "util/colecao.hpp"
 
 // Regras das reservas: criar, cancelar, concluir e registrar falta. E dono dos objetos Reserva.
+// O serviço é proprietário dos objetos Reserva e coordena validações de
+// horário, disponibilidade, cancelamento, conclusão e registro de faltas.
 class ServicoReservas {
 public:
     // As listas dentro de Reserva e de Cliente ainda sao arrays fixos, entao as reservas
     // continuam com limite (as outras classes do sistema crescem sem limite).
-    static const int MAX_RESERVAS = Reserva::MAX_ATIVAS;
+    static const int MAX_RESERVAS = Reserva::MAX_RESERVAS;
 
     ServicoReservas(Mensagens& mensagens, const Relogio& relogio, ServicoClientes& clientes,
                     ServicoQuadras& quadras);
@@ -25,6 +27,7 @@ public:
 
     // Sobrecarga: sem duracao, a reserva dura 1 hora (padrao). Devolve o id ou -1.
     int criar(int clienteId, int quadraId, const std::string& data, int horarioInicio);
+
     int criar(int clienteId, int quadraId, const std::string& data, int horarioInicio,
               int duracao);
     // Mesma coisa, recebendo os objetos. Devolve nullptr se der erro.
@@ -41,6 +44,7 @@ public:
     // entre as duas datas. Devolve quantas foram canceladas. Usado quando ha manutencao.
     int cancelarNoPeriodo(int quadraId, const std::string& dataInicio, const std::string& dataFim,
                           int cupomPercentual);
+    int prepararExclusaoQuadra(int quadraId); // cancela com reembolso integral e preserva histórico
 
     bool verificarDisponibilidade(const Quadra& quadra, const std::string& data,
                                   int horarioInicio, int duracaoHoras) const;
@@ -48,6 +52,8 @@ public:
     Reserva* achar(int id) const;  // nullptr se nao existir
     int quantidade() const;
     Reserva* obter(int indice) const;  // nullptr se a posicao for invalida
+    int contarAtivas() const;
+    Reserva* obterAtiva(int indice) const;
 
 private:
     ServicoReservas(const ServicoReservas&);
