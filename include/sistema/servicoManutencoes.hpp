@@ -12,6 +12,7 @@
 
 // Manutencoes das quadras e o que elas causam nas reservas. E dono dos objetos Manutencao.
 // Implementa ConsultaManutencao, que e o que o ServicoReservas usa para bloquear datas.
+// sem criar dependência direta entre as implementações dos dois serviços.
 class ServicoManutencoes : public ConsultaManutencao {
 public:
     static const int CUPOM_CANCELAMENTO = 10;  // % de desconto para quem teve reserva cancelada
@@ -28,6 +29,7 @@ public:
     // ConsultaManutencao: alguma manutencao cobre essa data nessa quadra?
     bool quadraBloqueadaNaData(int quadraId, const std::string& data) const override;
 
+    int removerDaQuadra(int quadraId);
     int quantidade() const;
     Manutencao* obter(int indice) const;  // nullptr se a posicao for invalida
 
