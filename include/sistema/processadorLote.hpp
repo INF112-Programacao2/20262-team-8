@@ -4,27 +4,19 @@
 #include <string>
 #include "sistema/sistemagestao.hpp"
 
-/**
- * @brief Modo headless (em lote): executa os comandos de um arquivo de texto e gera um
- *        arquivo de saida com o log de cada comando e um relatorio final.
- *
- * Nao usa a interface grafica: fala so com o SistemaGestao (a mesma fachada da GUI).
- * Um comando por linha, campos separados por ";". Linhas vazias e que comecam com "#"
- * sao ignoradas. Os comandos estao descritos no README.md e em exemplos/entrada.txt.
- */
+// arquivo de saida com o log de cada comando e um relatorio final.
+// Nao usa a interface grafica: fala so com o SistemaGestao (a mesma fachada da GUI).
+// Um comando por linha, campos separados por ";". Linhas vazias e que comecam com "#"
+// sao ignoradas. Os comandos estao descritos no README.md e em exemplos/entrada.txt.
 class ProcessadorLote {
 public:
-    /** @param sistema sistema que vai receber os comandos (precisa existir durante o uso). */
+
     explicit ProcessadorLote(SistemaGestao& sistema);
 
-    /**
-     * @brief Le o arquivo de entrada, executa cada comando e grava o arquivo de saida.
-     * @return false se nao conseguiu abrir/gravar os arquivos (veja getErro()).
-     *         Erros dentro dos comandos NAO param o processamento: ficam no log.
-     */
+    // Erros dentro dos comandos NAO param o processamento: ficam no log.
     bool processar(const std::string& arquivoEntrada, const std::string& arquivoSaida);
 
-    /** Mensagem do ultimo problema com os arquivos. */
+    // Mensagem do ultimo problema com os arquivos.
     std::string getErro() const;
     int getQtdComandos() const;
     int getQtdErros() const;
