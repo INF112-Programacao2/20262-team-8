@@ -5,6 +5,8 @@
 
 // Periodo em que uma quadra esta interditada (piso quebrado, rede rasgada etc.).
 // Enquanto estiver aberta, a quadra nao aceita reservas nas datas cobertas.
+// Enquanto estiver aberta, a manutenção pode impedir novas reservas nas
+// datas abrangidas pelo período cadastrado.
 class Manutencao {
 public:
     // O id e gerado automaticamente.
@@ -19,7 +21,7 @@ public:
     bool estaAberta() const;
     void encerrar();
 
-    // As datas no formato AAAA-MM-DD podem ser comparadas como texto.
+    // As datas internas em AAAA-MM-DD podem ser comparadas como texto.
     bool cobreData(const std::string& data) const;
 
 private:
