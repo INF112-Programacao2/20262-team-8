@@ -399,3 +399,230 @@ private:
 
 // -------------------------------------------------------------- ListView ----
 const float ALTURA_LINHA = 30.f;
+
+
+// Lista com rolagem. Para preencher: comecar(), adicionar(...) várias vezes, terminar().
+
+class ListView {
+public:
+    static const int MAX = 500;
+
+    ListView(Box r, std::string vazio = "Nenhum item.")
+        : r_(r), vazio_(vazio), qtd_(0), sel_(-1), topo_(0), idAntigo_(-1) {}
+
+    void comecar() {
+        idAntigo_ = selecionadoId();  // para manter a seleção depois de atualizar
+        qtd_ = 0;
+    }
+
+    void adicionar(const std::string& linha, int id) {
+        if (qtd_ < MAX) {
+            linhas_[qtd_] = linha;
+            ids_[qtd_] = id;
+            qtd_++;
+        }
+    }
+
+    void terminar() {
+        sel_ = -1;
+        for (int i = 0; i < qtd_; i++) {
+            if (ids_[i] == idAntigo_) {
+                sel_ = i;
+            }
+        }
+        limitarTopo();
+    }
+
+    // ID do item selecionado, ou -1 se não houver seleção.
+    int selecionadoId() const {
+        if (sel_ >= 0 && sel_ < qtd_) {
+            return ids_[sel_];
+        }
+        return -1;
+    }
+
+    void limparSelecao() {
+        sel_ = -1;
+        idAntigo_ = -1;
+        topo_ = 0;
+    }
+
+    void definirArea(Box area) {
+        r_ = area;
+        limitarTopo();
+    }
+
+    void selecionarId(int id) {
+        sel_ = -1;
+        idAntigo_ = id;
+        for (int i = 0; i < qtd_; ++i) {
+            if (ids_[i] == id) { sel_ = i; break; }
+        }
+    }
+
+    // Modo vitrine: cartões em duas colunas, com rolagem vertical.
+    void tratarCartoes(const sf::Event& e) {
+        const float alturaCartao = 136.f;
+        const float espacamento = 14.f;
+        const float passo = alturaCartao + espacamento;
+        const int colunas = 2;
+        const int linhasVisiveis = std::max(1, int((r_.h + espacamento) / passo));
+        if (const auto* p = e.getIf<sf::Event::MouseButtonPressed>()) {
+            if (p->button == sf::Mouse::Button::Left && r_.contem(p->position)) {
+                const float larguraCartao = (r_.w - espacamento) / 2.f;
+                int coluna = int((float(p->position.x) - r_.x) / (larguraCartao + espacamento));
+                int linha = int((float(p->position.y) - r_.y) / passo);
+                float inicioCartao = r_.x + coluna * (larguraCartao + espacamento);
+                bool dentroDaColuna = coluna >= 0 && coluna < colunas &&
+                    float(p->position.x) >= inicioCartao &&
+                    float(p->position.x) < inicioCartao + larguraCartao;
+                if (!dentroDaColuna || linha < 0 || linha >= linhasVisiveis) {
+                    sel_ = -1;
+                } else {
+                    int indice = (topo_ + linha) * colunas + coluna;
+                    sel_ = (indice >= 0 && indice < qtd_) ? indice : -1;
+                }
+            }
+        } else if (const auto* w = e.getIf<sf::Event::MouseWheelScrolled>()) {
+            if (r_.contem(w->position)) {
+                topo_ -= int(w->delta * 2);
+                int totalLinhas = (qtd_ + colunas - 1) / colunas;
+                int maximo = totalLinhas - linhasVisiveis;
+                if (maximo < 0) maximo = 0;
+                if (topo_ < 0) topo_ = 0;
+                if (topo_ > maximo) topo_ = maximo;
+            }
+        }
+    }
+
+    void desenharCartoes(sf::RenderTarget& alvo) const {
+        retangulo(alvo, r_, cor::fundo, cor::borda, 1);
+        if (qtd_ == 0) {
+            texto(alvo, vazio_, 16, r_.x + 16, r_.y + 16, cor::textoFraco);
+            return;
+        }
+        const float alturaCartao = 136.f;
+        const float espacamento = 14.f;
+        const float passo = alturaCartao + espacamento;
+        const float larguraCartao = (r_.w - espacamento) / 2.f;
+        const int linhasVisiveis = std::max(1, int((r_.h + espacamento) / passo));
+        for (int linha = 0; linha < linhasVisiveis; ++linha) {
+            for (int coluna = 0; coluna < 2; ++coluna) {
+                int indice = (topo_ + linha) * 2 + coluna;
+                if (indice >= qtd_) continue;
+                float x = r_.x + coluna * (larguraCartao + espacamento);
+                float y = r_.y + linha * passo;
+                sf::Color fundo = (indice == sel_) ? cor::selecao : cor::painel;
+                retangulo(alvo, {x, y + 3.f, larguraCartao, alturaCartao}, sf::Color(0, 4, 14, 105));
+                retangulo(alvo, {x, y, larguraCartao, alturaCartao}, fundo,
+                          indice == sel_ ? cor::destaque : cor::borda, indice == sel_ ? 2.f : 1.f);
+                std::string conteudo = linhas_[indice];
+                std::size_t p1 = conteudo.find('\n');
+                std::string titulo = p1 == std::string::npos ? conteudo : conteudo.substr(0, p1);
+                texto(alvo, utf8(ajustar(sfStr(titulo), 17, larguraCartao - 28)),
+                      17, x + 14, y + 12, cor::texto, true);
+                if (p1 != std::string::npos) {
+                    std::string resto = conteudo.substr(p1 + 1);
+                    std::size_t pos = 0;
+                    int linhaTexto = 0;
+                    while (pos <= resto.size() && linhaTexto < 4) {
+                        std::size_t fim = resto.find('\n', pos);
+                        std::string trecho = fim == std::string::npos ? resto.substr(pos) : resto.substr(pos, fim - pos);
+                        texto(alvo, utf8(ajustar(sfStr(trecho), 13, larguraCartao - 28)),
+                              13, x + 14, y + 43 + linhaTexto * 22, cor::textoFraco);
+                        if (fim == std::string::npos) break;
+                        pos = fim + 1;
+                        ++linhaTexto;
+                    }
+                }
+            }
+        }
+        int totalLinhas = (qtd_ + 1) / 2;
+        if (totalLinhas > linhasVisiveis) {
+            float altura = r_.h * float(linhasVisiveis) / float(totalLinhas);
+            float y = r_.y + (r_.h - altura) * float(topo_) / float(totalLinhas - linhasVisiveis);
+            retangulo(alvo, {r_.x + r_.w - 5, y, 4, altura}, cor::destaque);
+        }
+    }
+
+    void tratar(const sf::Event& e) {
+        if (const auto* p = e.getIf<sf::Event::MouseButtonPressed>()) {
+            if (p->button == sf::Mouse::Button::Left && r_.contem(p->position)) {
+                int indice = topo_ + int((float(p->position.y) - r_.y) / ALTURA_LINHA);
+                if (indice >= 0 && indice < qtd_) {
+                    sel_ = indice;
+                } else {
+                    sel_ = -1;
+                }
+            }
+        } else if (const auto* w = e.getIf<sf::Event::MouseWheelScrolled>()) {
+            if (r_.contem(w->position)) {
+                topo_ = topo_ - int(w->delta * 2);
+                limitarTopo();
+            }
+        }
+    }
+
+    void desenhar(sf::RenderTarget& alvo) const {
+        retangulo(alvo, r_, cor::campo, cor::borda, 1);
+        if (qtd_ == 0) {
+            texto(alvo, vazio_, 15, r_.x + 14, r_.y + 12, cor::textoFraco);
+            return;
+        }
+
+        int visiveis = linhasVisiveis();
+        for (int i = 0; i < visiveis && topo_ + i < qtd_; i++) {
+            int indice = topo_ + i;
+            float y = r_.y + float(i) * ALTURA_LINHA;
+
+            sf::Color fundoLinha = cor::campo;
+            if (indice == sel_) {
+                fundoLinha = cor::selecao;
+            } else if (indice % 2 == 1) {
+                fundoLinha = cor::linhaPar;
+            }
+            retangulo(alvo, {r_.x + 1, y, r_.w - 2, ALTURA_LINHA}, fundoLinha);
+
+            sf::Text t = criarTexto(ajustar(sfStr(linhas_[indice]), 15, r_.w - 34), 15);
+            t.setFillColor(cor::texto);
+            t.setPosition({r_.x + 12, y + 5});
+            alvo.draw(t);
+        }
+
+        // Barra de rolagem (só aparece se houver mais linhas do que cabem)
+        if (qtd_ > visiveis) {
+            float altura = r_.h * float(visiveis) / float(qtd_);
+            float y = r_.y + (r_.h - altura) * float(topo_) / float(qtd_ - visiveis);
+            retangulo(alvo, {r_.x + r_.w - 8, y, 6, altura}, cor::borda);
+        }
+    }
+
+private:
+    int linhasVisiveis() const { return int(r_.h / ALTURA_LINHA); }
+
+    void limitarTopo() {
+        int maximo = qtd_ - linhasVisiveis();
+        if (maximo < 0) {
+            maximo = 0;
+        }
+        if (topo_ > maximo) {
+            topo_ = maximo;
+        }
+        if (topo_ < 0) {
+            topo_ = 0;
+        }
+    }
+
+    Box r_;
+    std::string vazio_;
+    std::string linhas_[MAX];
+    int ids_[MAX];
+    int qtd_;
+    int sel_;
+    int topo_;
+    int idAntigo_;
+};
+
+}  // namespace ui
+
+#endif
