@@ -228,3 +228,174 @@ private:
 };
 
 // ------------------------------------------------------------- TextField ----
+
+class TextField {
+public:
+    enum class Filtro { Livre, Inteiro, Decimal, Data };
+
+    TextField(Box r, std::string dica, Filtro f = Filtro::Livre, int max = 60)
+        : r_(r), dica_(dica), filtro_(f), max_(max), focado_(false) {}
+
+    // Retorna true quando o usuário aperta Enter com o campo focado.
+    bool tratar(const sf::Event& e) {
+        if (const auto* p = e.getIf<sf::Event::MouseButtonPressed>()) {
+            if (p->button == sf::Mouse::Button::Left) {
+                focado_ = r_.contem(p->position);
+            }
+        } else if (focado_) {
+            if (const auto* t = e.getIf<sf::Event::TextEntered>()) {
+                char32_t c = t->unicode;
+                if (c == 8) {  // Backspace
+                    if (filtro_ == Filtro::Data) {
+                        sf::String digitos;
+                        for (std::size_t i = 0; i < txt_.getSize(); ++i) {
+                            char32_t atual = txt_[i];
+                            if (atual >= U'0' && atual <= U'9') digitos += atual;
+                        }
+                        if (!digitos.isEmpty()) digitos.erase(digitos.getSize() - 1);
+                        formatarData(digitos);
+                    } else if (!txt_.isEmpty()) {
+                        txt_.erase(txt_.getSize() - 1);
+                    }
+                } else if (c == 13) {  // Enter
+                    return true;
+                } else {
+                    inserir(c);
+                }
+            }
+        }
+        return false;
+    }
+
+    std::string valor() const { return utf8(txt_); }
+    void definir(const std::string& s) {
+        txt_ = sfStr(s);
+        if (filtro_ == Filtro::Data) {
+            sf::String digitos;
+            for (std::size_t i = 0; i < txt_.getSize(); ++i) {
+                char32_t atual = txt_[i];
+                if (atual >= U'0' && atual <= U'9') digitos += atual;
+            }
+            formatarData(digitos);
+        }
+    }
+    void limpar() { txt_.clear(); }
+    void focar(bool f) { focado_ = f; }
+    bool focado() const { return focado_; }
+
+    void desenhar(sf::RenderTarget& alvo, const sf::Clock& relogio) const {
+        retangulo(alvo, r_, cor::campo, focado_ ? cor::destaque : cor::borda, 2);
+        float larguraMax = r_.w - 20;
+        if (txt_.isEmpty() && !focado_) {
+            texto(alvo, dica_, 16, r_.x + 10, r_.y + 8, cor::textoFraco);
+            return;
+        }
+        sf::String s = txt_;
+        while (s.getSize() > 0 && largura(s, 16) > larguraMax) {
+            s.erase(0);  // se não couber, mostra só o final
+        }
+        sf::Text t = criarTexto(s, 16);
+        t.setFillColor(cor::texto);
+        t.setPosition({r_.x + 10, r_.y + 8});
+        alvo.draw(t);
+
+        // Cursor piscando
+        if (focado_ && (relogio.getElapsedTime().asMilliseconds() / 500) % 2 == 0) {
+            retangulo(alvo, {r_.x + 11 + largura(s, 16), r_.y + 8, 2, 20}, cor::texto);
+        }
+    }
+
+private:
+    // Reconstrói o texto da data a partir dos algarismos. Isso evita que a
+    // posição das barras dependa do tamanho atual da string durante a edição.
+    void formatarData(const sf::String& digitos) {
+        txt_.clear();
+        for (std::size_t i = 0; i < digitos.getSize() && i < 8; ++i) {
+            if (i == 2 || i == 4) txt_ += U'/';
+            txt_ += digitos[i];
+        }
+    }
+
+    void inserir(char32_t c) {
+        if (c < 32 || c == 127) return;
+        bool digito = (c >= U'0' && c <= U'9');
+
+        if (filtro_ == Filtro::Data) {
+            // Aceita somente algarismos e recria DD/MM/AAAA a cada tecla.
+            if (!digito) return;
+            sf::String digitos;
+            for (std::size_t i = 0; i < txt_.getSize(); ++i) {
+                char32_t atual = txt_[i];
+                if (atual >= U'0' && atual <= U'9') digitos += atual;
+            }
+            if (digitos.getSize() >= 8) return;
+            digitos += c;
+            formatarData(digitos);
+            return;
+        }
+
+        if (static_cast<int>(txt_.getSize()) >= max_) return;
+        if (filtro_ == Filtro::Inteiro && !digito) return;
+        if (filtro_ == Filtro::Decimal && !digito && c != U'.' && c != U',') return;
+        txt_ += sf::String(c);
+    }
+
+    Box r_;
+    sf::String txt_;
+    std::string dica_;
+    Filtro filtro_;
+    int max_;
+    bool focado_;
+};
+
+// -------------------------------------------------------------- Checkbox ----
+// Com radio = true desenha uma bolinha (escolha única); senão, um quadradinho.
+
+class Checkbox {
+public:
+    Checkbox(sf::Vector2f pos, std::string rotulo, bool radio = false, float largura = 290)
+        : marcado(false), pos_(pos), rotulo_(rotulo), radio_(radio), largura_(largura) {}
+
+    bool clique(const sf::Event& e) const {
+        if (const auto* p = e.getIf<sf::Event::MouseButtonPressed>()) {
+            Box area = {pos_.x, pos_.y, largura_, 22};
+            return p->button == sf::Mouse::Button::Left && area.contem(p->position);
+        }
+        return false;
+    }
+
+    bool marcado;
+
+    void desenhar(sf::RenderTarget& alvo) const {
+        sf::Color corBorda = marcado ? cor::destaque : cor::borda;
+        if (radio_) {
+            sf::CircleShape c(9);
+            c.setPosition({pos_.x, pos_.y + 1});
+            c.setFillColor(cor::campo);
+            c.setOutlineColor(corBorda);
+            c.setOutlineThickness(-2);
+            alvo.draw(c);
+            if (marcado) {
+                sf::CircleShape miolo(5);
+                miolo.setPosition({pos_.x + 4, pos_.y + 5});
+                miolo.setFillColor(cor::destaque);
+                alvo.draw(miolo);
+            }
+        } else {
+            retangulo(alvo, {pos_.x, pos_.y + 1, 18, 18}, cor::campo, corBorda, 2);
+            if (marcado) {
+                retangulo(alvo, {pos_.x + 5, pos_.y + 6, 8, 8}, cor::destaque);
+            }
+        }
+        texto(alvo, rotulo_, 15, pos_.x + 28, pos_.y, cor::texto);
+    }
+
+private:
+    sf::Vector2f pos_;
+    std::string rotulo_;
+    bool radio_;
+    float largura_;
+};
+
+// -------------------------------------------------------------- ListView ----
+const float ALTURA_LINHA = 30.f;
