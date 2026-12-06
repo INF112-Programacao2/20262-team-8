@@ -9,6 +9,7 @@
 #include "util/colecao.hpp"
 
 // Cadastro de quadras. E dono dos objetos Quadra.
+
 class ServicoQuadras {
 public:
     explicit ServicoQuadras(Mensagens& mensagens);
@@ -18,6 +19,9 @@ public:
                   Categoria categoria, const TipoQuadra tipos[], int qtdTipos,
                   TipoPolitica politica);
     bool alternarAtiva(int quadraId);
+    bool definirPreco(int quadraId, double precoHora);
+    bool editar(int quadraId, const std::string& nome, const std::string& localizacao, double precoHora);
+    bool excluir(int quadraId);
     // Troca a estrategia de preco da quadra (vale para as proximas reservas).
     bool definirEstrategia(int quadraId, TipoEstrategia tipo);
 
