@@ -6,19 +6,29 @@
 #include "modelos/cliente.hpp"
 #include "modelos/quadra.hpp"
 
+// Armazena data, horário, duração, valor, desconto e estado da reserva.
+// Mantém referências ao cliente e ao espaço, enquanto o ServicoReservas
+// é responsável pela propriedade e destruição do objeto Reserva.
 class Reserva {
 public:
-    static const int MAX_ATIVAS = 500;
+    static const int MAX_RESERVAS = 500;
+    // Alias mantido para compatibilidade com codigo anterior; o limite agora e do historico,
+    // nao de uma lista estatica global de reservas ativas.
+    static const int MAX_ATIVAS = MAX_RESERVAS;
 
     // O id e gerado automaticamente. O valor e calculado na criacao (com o cupom, se houver).
-    // A reserva entra na lista de reservas ativas e na lista do cliente.
+    // A reserva e registrada no historico do cliente; o ServicoReservas e seu proprietario.
+
     Reserva(Cliente* cliente, Quadra* quadra, const std::string& dataReserva, int horarioInicio,
             int duracao, int descontoPercentual = 0);
     ~Reserva();
 
     int getId() const;
-    Cliente* getCliente() const;
-    Quadra* getQuadra() const;
+    const Cliente* getCliente() const;
+    const Quadra* getQuadra() const;
+    int getQuadraId() const;
+    std::string getNomeQuadra() const;
+    bool temReembolsoPendente() const;
     std::string getDataReserva() const;
     int getHorarioInicio() const;
     int getDuracaoHoras() const;
@@ -31,39 +41,48 @@ public:
     StatusReserva getStatus() const;
     std::string getStatusTexto() const;
     bool estaAtiva() const;
-    void concluir();
-    void registrarFalta();
-    void cancelarReserva(double reembolso);
     double getReembolso() const;
 
     // Cada reserva concluida pode receber uma unica avaliacao.
     bool foiAvaliada() const;
-    void marcarAvaliada();
 
     // Conflito de horario com outra reserva (mesma data e horarios que se sobrepoem).
     // Compara so data e horario: nao olha a quadra nem o status das reservas.
+
     bool temConflitoComOutraReserva(const Reserva& outra) const;
     // Conflito com um pedido de reserva (so reservas confirmadas ocupam o horario).
     bool conflitaCom(int quadraId, const std::string& data, int inicio, int duracao) const;
 
-    // Lista estatica das reservas ativas (confirmadas) de todo o sistema.
-    static int contarReservasAtivas();
-    static Reserva* getReservaAtiva(int indice);  // nullptr se o indice for invalido
-
 private:
-    // A reserva e criada com new e guardada em varios lugares: nao pode ser copiada.
-    Reserva(const Reserva&);
-    Reserva& operator=(const Reserva&);
+    friend class ServicoReservas;
+    friend class ServicoAvaliacoes;
+
+    // Os servicos controlam as transicoes de estado; o usuario so consulta a reserva.
+    Cliente* getCliente();
+    Quadra* getQuadra();
+    void cancelarPorExclusao();
+    void desvincularQuadra();
+    void concluir();
+    void registrarFalta();
+    void cancelarReserva(double reembolso);
+    void marcarAvaliada();
+
+    // O ServicoReservas cria a reserva sob std::unique_ptr e transfere sua posse
+    // para a Colecao; os historicos de Cliente mantem apenas referencias nao proprietarias.
+    Reserva(const Reserva&) = delete;
+    Reserva& operator=(const Reserva&) = delete;
+    Reserva(Reserva&&) = delete;
+    Reserva& operator=(Reserva&&) = delete;
 
     // Calcula o valor (so o construtor precisa chamar).
     void solicitarCalculoValor();
 
-    static void adicionarReservaAtiva(Reserva* reserva);
-    static void removerReservaAtiva(Reserva* reserva);
-
     int id_;
     Cliente* cliente_;
     Quadra* quadra_;
+    int quadraId_;
+    std::string nomeQuadra_;
+    bool reembolsoPendente_;
     std::string dataReserva_;
     int horarioInicio_;
     int duracao_;
@@ -73,8 +92,6 @@ private:
     StatusReserva status_;
     bool avaliada_;
 
-    static Reserva* reservasAtivas_[MAX_ATIVAS];
-    static int qtdAtivas_;
 };
 
 #endif
