@@ -3,8 +3,10 @@
 
 #include <string>
 
-// Avaliacao que um cliente faz de uma quadra depois de uma reserva concluida.
-// Liga tres coisas: a Reserva, o Cliente e a Quadra.
+// Avaliacao feita por um cliente sobre uma quadra.
+// reservaId pode ser -1 quando a avaliacao e direta, sem reserva vinculada.
+// A avaliação pode estar associada a uma reserva concluída ou ser registrada
+// diretamente para um espaço, conforme as regras do serviço de avaliações.
 class Avaliacao {
 public:
     // O id e gerado automaticamente.
