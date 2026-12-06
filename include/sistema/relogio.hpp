@@ -5,13 +5,17 @@
 
 // Data e hora de "agora". O sistema nao le o relogio do computador:
 // quem define o dia e a hora e o usuario (isso permite testar).
+
 class Relogio {
 public:
     Relogio();
 
-    bool definirData(const std::string& data);  // formato interno DD/MM/AAAA; false se for invalida
+    bool definirData(const std::string& data);
+
     std::string getData() const;
-    bool definirHora(int hora);  // 0 a 23; false se for invalida
+
+    bool definirHora(int hora);
+
     int getHora() const;
 
 private:
