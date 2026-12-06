@@ -6,22 +6,41 @@
 #include "sistema/sistemagestao.hpp"
 #include "gui/widgets.hpp"
 
+// As regras de negócio permanecem na fachada SistemaGestao.
 class App {
 public:
+
     App();
+
     void executar();
 
 private:
-    enum class Tela { Clientes = 0, Quadras, NovaReserva, Reservas, Avaliacoes, Manutencao };
+    enum class Tela { Clientes = 0, Quadras, ConfigurarQuadra, NovaQuadra, NovaReserva, Reservas, Avaliacoes, Manutencao, Inicio, Modalidades, AcessoCliente };
+    enum class PerfilAcesso { Nenhum, Cliente, Gestor };
 
     // ciclo principal
     void tratarEvento(const sf::Event& e);
+    bool tratarTelaInicialOuAcesso(const sf::Event& e);
+    bool tratarMenu(const sf::Event& e, ui::TextField* campos[]);
+    bool tratarTelaVitrine(const sf::Event& e);
+    bool tratarTelaConfiguracao(const sf::Event& e);
+    bool tratarVoltarModalidades(const sf::Event& e);
+    void tratarNavegacaoPorTeclado(const sf::Event& e, ui::TextField* campos[]);
+    void tratarConteudoDaTela(const sf::Event& e);
+    void sincronizarRelogioSimulado();
     void desenhar();
 
     // desenho de cada tela
+    void desenharInicio();
+    void desenharModalidades();
+    void desenharAcessoCliente();
     void desenharLateral();
+    void configurarPerfil(PerfilAcesso perfil);
+    void voltarInicio();
     void desenharClientes();
     void desenharQuadras();
+    void desenharConfigurarQuadra();
+    void desenharNovaQuadra();
     void desenharNovaReserva();
     void desenharReservas();
     void desenharAvaliacoes();
@@ -30,9 +49,13 @@ private:
 
     // ações (chamam o SistemaGestao e mostram o resultado na barra de status)
     void acaoCadastrarCliente();
+    void acaoAcessarCliente();
     void acaoDesbloquearCliente();
     void acaoCadastrarQuadra();
     void acaoAlternarQuadra();
+    void acaoAtualizarPreco();
+    void acaoExcluirQuadra();
+    void carregarCamposQuadraSelecionada();
     void acaoAplicarEstrategia();
     void acaoCriarReserva();
     void acaoConcluirReserva();
@@ -55,29 +78,39 @@ private:
     sf::Clock relogio_;
     SistemaGestao sistema_;
     Tela tela_;
+    PerfilAcesso perfil_;
+    int clienteAtualId_;
+    int modalidadeSelecionada_;  // -1 = nenhuma; demais valores seguem TipoQuadra
 
     // Barra lateral
-    ui::Button menu_[6];
+    ui::Button menu_[7];
+    ui::Button inicioCliente_, inicioGestor_;
+    ui::Button modalidadeBotoes_[7];
     ui::TextField hojeCampo_, horaCampo_;
 
     // Clientes
     ui::TextField cNome_, cEmail_;
-    ui::Button cBotao_, cDesbloquear_;
+    ui::Button cBotao_, cVoltar_, cDesbloquear_;
     ui::ListView cLista_, cReservas_;
 
     // Quadras
     ui::TextField qNome_, qPreco_, qLocal_;
+    ui::TextField qEdPreco_;
+    int qIdEdicaoCarregado_;
+    bool confirmarExclusaoQuadra_;
     ui::Checkbox qCategorias_[4];
     ui::Checkbox qPoliticas_[3];
-    ui::Checkbox qModalidades_[7];
+    ui::Checkbox qModalidades_[11];
     ui::Checkbox qEstrategias_[3];
-    ui::Button qBotao_, qAlternar_, qAplicar_;
+    ui::Button qBotao_, qAlternar_, qAplicar_, qAtualizarPreco_, qExcluir_;
     ui::ListView qLista_;
+    ui::Button vitrineAcao_, configVoltar_;
 
     // Nova reserva
     ui::ListView rClientes_, rQuadras_;
     ui::TextField rData_, rHora_, rDuracao_;
     ui::Button rBotao_;
+    ui::Button rVoltarModalidades_;
 
     // Reservas
     ui::ListView vLista_;
