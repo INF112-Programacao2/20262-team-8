@@ -3,11 +3,17 @@
 
 #include <string>
 
-// Funcoes de apoio para datas no formato AAAA-MM-DD (texto).
+// Datas internas usam AAAA-MM-DD; entradas e exibicoes usam DD/MM/AAAA.
+
 class Data {
 public:
-    static bool valida(const std::string& data);  // formato e dia/mes existentes
-    // Quantos dias de "de" ate "ate" (negativo se "ate" for antes). Datas devem ser validas.
+
+    static bool valida(const std::string& data);
+
+    static std::string paraISO(const std::string& dataBR);
+
+    static std::string paraBR(const std::string& dataISO);
+
     static int diferencaEmDias(const std::string& de, const std::string& ate);
 };
 
