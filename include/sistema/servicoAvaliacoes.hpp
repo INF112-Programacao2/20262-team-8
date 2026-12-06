@@ -5,10 +5,13 @@
 #include "modelos/avaliacao.hpp"
 #include "sistema/mensagens.hpp"
 #include "sistema/servicoReservas.hpp"
+#include "sistema/servicoClientes.hpp"
+#include "sistema/servicoQuadras.hpp"
 #include "util/colecao.hpp"
 
 // Avaliacoes das quadras e o que elas causam (cupom, reclamacoes, destaque).
 // E dono dos objetos Avaliacao.
+
 class ServicoAvaliacoes {
 public:
     static const int RECLAMACOES_PARA_REVISAO = 3;
@@ -16,12 +19,15 @@ public:
     static const int MIN_AVALIACOES_DESTAQUE = 3;
     static constexpr double MEDIA_DESTAQUE = 4.5;
 
-    ServicoAvaliacoes(Mensagens& mensagens, ServicoReservas& reservas);
+    ServicoAvaliacoes(Mensagens& mensagens, ServicoReservas& reservas,
+                      ServicoClientes& clientes, ServicoQuadras& quadras);
 
     // Devolve o id da avaliacao, ou -1 se der erro.
     int avaliar(int reservaId, int nota, const std::string& comentario);
+    int avaliarQuadra(int clienteId, int quadraId, int nota, const std::string& comentario);
     double mediaDaQuadra(int quadraId) const;  // 0 se nao houver avaliacoes
     int contarDaQuadra(int quadraId) const;
+    int removerDaQuadra(int quadraId);
     bool quadraEmDestaque(int quadraId) const;
 
     int quantidade() const;
@@ -33,6 +39,8 @@ private:
 
     Mensagens& mensagens_;
     ServicoReservas& reservas_;
+    ServicoClientes& clientes_;
+    ServicoQuadras& quadras_;
     Colecao<Avaliacao> avaliacoes_;
 };
 
