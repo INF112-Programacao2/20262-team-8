@@ -1,206 +1,138 @@
-#include "modelos/quadra.hpp"
-#include <stdexcept>
-#include "estrategias/estrategiaPadrao.hpp"
-#include "util/geradorId.hpp"
+#ifndef QUADRA_HPP
+#define QUADRA_HPP
 
-// Valores usados no calculo (so existem neste arquivo).
-const double ADICIONAL_NOTURNO_POR_HORA = 10.0;
-const int INICIO_DA_NOITE = 18;
+#include <string>
+#include <memory>
+#include "enums/TipoQuadra.hpp"
+#include "enums/TipoPolitica.hpp"
+#include "politicas/politicaCancelamento.hpp"
+#include "estrategias/estrategiaPreco.hpp"
 
-// Quantas horas da reserva caem a partir das 18h.
-static int horasNoturnas(int horarioInicio, int duracao) {
-    int quantidade = 0;
-    for (int hora = horarioInicio; hora < horarioInicio + duracao; hora++) {
-        if (hora >= INICIO_DA_NOITE) {
-            quantidade++;
-        }
-    }
-    return quantidade;
-}
-// Converte o tipo de quadra para string.
-std::string nomeTipoQuadra(TipoQuadra tipo) {
-    switch (tipo) {
-        case TipoQuadra::Futebol:     return "Futebol";
-        case TipoQuadra::Basquete:    return "Basquete";
-        case TipoQuadra::Volei:       return "Vôlei";
-        case TipoQuadra::Tenis:       return "Tênis";
-        case TipoQuadra::BeachTennis: return "Beach tennis";
-        case TipoQuadra::Padel:       return "Padel";
-        case TipoQuadra::Handebol:    return "Handebol";
-        case TipoQuadra::Atletismo:   return "Atletismo";
-        case TipoQuadra::Natacao:     return "Natação";
-        case TipoQuadra::Futsal:      return "Futsal";
-        case TipoQuadra::FutebolSociety: return "Futebol society";
-    }
-    return "Desconhecida";
-}
+std::string nomeTipoQuadra(TipoQuadra tipo);
 
-// ----- Quadra ---------------------------------------------------------------
-Quadra::Quadra(const std::string& nome, const std::string& localizacao, const TipoQuadra tipos[],
-               int qtdTipos, double precoHora, TipoPolitica tipoPolitica,
-               std::unique_ptr<EstrategiaPreco> estrategia)
-    : estrategia_(estrategia ? std::move(estrategia) : std::make_unique<EstrategiaPadrao>()),
-      politica_(criarPolitica(tipoPolitica)) {
-    id_ = proximoId<Quadra>();
-    nome_ = nome;
-    localizacao_ = localizacao;
-    precoHora_ = precoHora;
-    ativa_ = true;
-    reclamacoes_ = 0;
-    qtdTipos_ = 0;
-    for (int i = 0; i < qtdTipos && i < MAX_TIPOS; i++) {
-        tipos_[i] = tipos[i];
-        qtdTipos_++;
-    }
-}
+// ---------------------------------------------------------------------------
+// Quadra (base): categoria "Simples" (descoberta e sem iluminacao), sem acrescimos.
+//
+// Existem duas formas de calcular o preco:
+//  - as subclasses (Coberta, Iluminada, Premium) somam os seus adicionais;
+//  - a EstrategiaPreco (Padrao, Mensalista, Pico) calcula o valor base.
+// A estrategia padrao nao altera nada (preco/hora x duracao).
+// ---------------------------------------------------------------------------
+// A classe base representa a categoria Simples. As classes derivadas
+// especializam o cálculo do preço por polimorfismo. Cada espaço também
+// possui uma estratégia de preço e uma política de cancelamento, ambas
+// sob sua propriedade exclusiva por meio de std::unique_ptr.
+class Quadra {
+public:
+    static const int MAX_TIPOS = 11;
 
-Quadra::~Quadra() = default;
-// A versao sem horario e so uma estimativa de dia: usa o preco/hora (e o adicional
-double Quadra::calcularValorReserva(int duracao) const {
-    return precoHora_ * duracao;
-}
+    // O id e gerado automaticamente. Se nao passar estrategia, usa a Padrao.
+    // A propriedade da estrategia e transferida por std::unique_ptr.
+    Quadra(const std::string& nome, const std::string& localizacao, const TipoQuadra tipos[],
+           int qtdTipos, double precoHora, TipoPolitica tipoPolitica = TipoPolitica::Flexivel,
+           std::unique_ptr<EstrategiaPreco> estrategia = nullptr);
+    virtual ~Quadra();  // obrigatorio quando ha heranca
 
-// A estrategia de preco calcula o valor base; as subclasses somam os adicionais.
-double Quadra::calcularValorReserva(int duracao, int horarioInicio) const {
-    return estrategia_->calcularPreco(precoHora_, duracao, horarioInicio);
-}
+    // Sobrecarga: sem horario (nao sabe se ha iluminacao noturna) e com horario.
+    // A versao sem horario e so uma estimativa de dia: usa o preco/hora (e o adicional
+    // da categoria), sem estrategia e sem adicional noturno. O sistema usa a com horario.
 
-std::string Quadra::getCategoria() const {
-    return "Simples (descoberta, sem iluminação)";
-}
+    virtual double calcularValorReserva(int duracao) const;
 
-int Quadra::getId() const {
-    return id_;
-}
+    virtual double calcularValorReserva(int duracao, int horarioInicio) const;
+    virtual std::string getCategoria() const;
+    // Getters e setters
+    int getId() const;
+    std::string getNome() const;
+    std::string getLocalizacao() const;
+    int getQtdTipos() const;
+    TipoQuadra getTipo(int indice) const;  // lanca std::out_of_range se o indice for invalido
+    std::string tiposComoTexto() const;
+    double getPrecoHora() const;
+    bool isAtiva() const;
+    const EstrategiaPreco* getEstrategia() const;
 
-std::string Quadra::getNome() const {
-    return nome_;
-}
+    // Politica de cancelamento (cada quadra tem a sua)
+    const PoliticaCancelamento* getPolitica() const;
 
-std::string Quadra::getLocalizacao() const {
-    return localizacao_;
-}
+    // Reclamacoes recebidas (avaliacoes com nota 1 ou 2)
+    int getReclamacoes() const;
 
-void Quadra::setNome(const std::string& nome) {
-    nome_ = nome;
-}
+private:
+    friend class ServicoQuadras;
+    friend class ServicoAvaliacoes;
 
-void Quadra::setLocalizacao(const std::string& localizacao) {
-    localizacao_ = localizacao;
-}
+    void setNome(const std::string& nome);
+    void setLocalizacao(const std::string& localizacao);
+    void setPrecoHora(double precoHora);
+    void setAtiva(bool ativa);
+    // Recebe a nova estrategia por transferencia de propriedade.
+    void setEstrategiaPreco(std::unique_ptr<EstrategiaPreco> novaEstrategia);
+    void adicionarReclamacao();
 
-int Quadra::getQtdTipos() const {
-    return qtdTipos_;
-}
-// Retorna o tipo da quadra no indice informado. Lanca std::out_of_range se o indice for invalido.
-TipoQuadra Quadra::getTipo(int indice) const {
-    if (indice < 0 || indice >= qtdTipos_) {
-        throw std::out_of_range("Quadra::getTipo: indice invalido");
-    }
-    return tipos_[indice];
-}
-// Retorna uma string com os tipos da quadra separados por vírgula.
-std::string Quadra::tiposComoTexto() const {
-    std::string texto = "";
-    for (int i = 0; i < qtdTipos_; i++) {
-        if (i > 0) {
-            texto += ", ";
-        }
-        texto += nomeTipoQuadra(tipos_[i]);
-    }
-    return texto;
-}
+    // A quadra e dona exclusiva da politica e da estrategia,
+    // por isso nao pode ser copiada.
+    Quadra(const Quadra&) = delete;
+    Quadra& operator=(const Quadra&) = delete;
+    Quadra(Quadra&&) = delete;
+    Quadra& operator=(Quadra&&) = delete;
 
-double Quadra::getPrecoHora() const {
-    return precoHora_;
-}
+    int id_;
+    std::string nome_;
+    std::string localizacao_;
+    TipoQuadra tipos_[MAX_TIPOS];
+    int qtdTipos_;
+    double precoHora_;
+    bool ativa_;
+    // A estratégia e a política têm propriedade exclusiva desta quadra.
+    std::unique_ptr<EstrategiaPreco> estrategia_;
+    std::unique_ptr<PoliticaCancelamento> politica_;
+    int reclamacoes_;
+};
 
-void Quadra::setPrecoHora(double precoHora) {
-    if (precoHora > 0) precoHora_ = precoHora;
-}
+// ---------------------------------------------------------------------------
+// Coberta: +15% no valor.
+// ---------------------------------------------------------------------------
 
-bool Quadra::isAtiva() const {
-    return ativa_;
-}
+class QuadraCoberta : public Quadra {
+public:
+    QuadraCoberta(const std::string& nome, const std::string& localizacao,
+                  const TipoQuadra tipos[], int qtdTipos, double precoHora,
+                  TipoPolitica tipoPolitica = TipoPolitica::Flexivel,
+                  std::unique_ptr<EstrategiaPreco> estrategia = nullptr);
+    double calcularValorReserva(int duracao) const override;
+    double calcularValorReserva(int duracao, int horarioInicio) const override;
+    std::string getCategoria() const override;
+};
 
-void Quadra::setAtiva(bool ativa) {
-    ativa_ = ativa;
-}
-// A quadra passa a ser dona da nova estrategia (ela da o delete). Se for nullptr, nao muda nada.
-void Quadra::setEstrategiaPreco(std::unique_ptr<EstrategiaPreco> novaEstrategia) {
-    if (novaEstrategia) {
-        estrategia_ = std::move(novaEstrategia);
-    }
-}
+// ---------------------------------------------------------------------------
+// Iluminada: +R$ 10 por hora para as horas a partir das 18h.
+// ---------------------------------------------------------------------------
 
-const EstrategiaPreco* Quadra::getEstrategia() const {
-    return estrategia_.get();
-}
+class QuadraIluminada : public Quadra {
+public:
+    QuadraIluminada(const std::string& nome, const std::string& localizacao,
+                    const TipoQuadra tipos[], int qtdTipos, double precoHora,
+                    TipoPolitica tipoPolitica = TipoPolitica::Flexivel,
+                    std::unique_ptr<EstrategiaPreco> estrategia = nullptr);
+    double calcularValorReserva(int duracao) const override;
+    double calcularValorReserva(int duracao, int horarioInicio) const override;
+    std::string getCategoria() const override;
+};
 
-const PoliticaCancelamento* Quadra::getPolitica() const {
-    return politica_.get();
-}
+// ---------------------------------------------------------------------------
+// Premium: coberta + iluminada, com adicional unico de 20% sobre o valor calculado.
+//- ---------------------------------------------------------------------------
 
-int Quadra::getReclamacoes() const {
-    return reclamacoes_;
-}
+class QuadraPremium : public QuadraCoberta {
+public:
+    QuadraPremium(const std::string& nome, const std::string& localizacao,
+                  const TipoQuadra tipos[], int qtdTipos, double precoHora,
+                  TipoPolitica tipoPolitica = TipoPolitica::Flexivel,
+                  std::unique_ptr<EstrategiaPreco> estrategia = nullptr);
+    double calcularValorReserva(int duracao) const override;
+    double calcularValorReserva(int duracao, int horarioInicio) const override;
+    std::string getCategoria() const override;
+};
 
-void Quadra::adicionarReclamacao() {
-    reclamacoes_++;
-}
-
-// ----- Coberta --------------------------------------------------------------
-QuadraCoberta::QuadraCoberta(const std::string& nome, const std::string& localizacao,
-                             const TipoQuadra tipos[], int qtdTipos, double precoHora,
-                             TipoPolitica tipoPolitica, std::unique_ptr<EstrategiaPreco> estrategia)
-    : Quadra(nome, localizacao, tipos, qtdTipos, precoHora, tipoPolitica, std::move(estrategia)) {}
-// A versao sem horario calcula o valor base com o preco/hora, e depois soma o adicional de 15%.
-double QuadraCoberta::calcularValorReserva(int duracao) const {
-    return Quadra::calcularValorReserva(duracao) * 1.15;
-}
-// A versao com horario calcula o valor base com a estrategia, e depois soma o adicional de 15%.
-double QuadraCoberta::calcularValorReserva(int duracao, int horarioInicio) const {
-    return Quadra::calcularValorReserva(duracao, horarioInicio) * 1.15;
-}
-// Retorna a categoria da quadra, que e "Coberta (+15%)".
-std::string QuadraCoberta::getCategoria() const {
-    return "Coberta (+15%)";
-}
-
-// ----- Iluminada ------------------------------------------------------------
-QuadraIluminada::QuadraIluminada(const std::string& nome, const std::string& localizacao,
-                                 const TipoQuadra tipos[], int qtdTipos, double precoHora,
-                                 TipoPolitica tipoPolitica, std::unique_ptr<EstrategiaPreco> estrategia)
-    : Quadra(nome, localizacao, tipos, qtdTipos, precoHora, tipoPolitica, std::move(estrategia)) {}
-
-double QuadraIluminada::calcularValorReserva(int duracao) const {
-    return Quadra::calcularValorReserva(duracao);
-}
-// A versao com horario calcula o valor base com a estrategia, e depois soma o adicional de R$ 10/h para as horas a partir das 18h.
-double QuadraIluminada::calcularValorReserva(int duracao, int horarioInicio) const {
-    return Quadra::calcularValorReserva(duracao, horarioInicio) +
-           ADICIONAL_NOTURNO_POR_HORA * horasNoturnas(horarioInicio, duracao);
-}
-
-std::string QuadraIluminada::getCategoria() const {
-    return "Iluminada (descoberta, +R$ 10/h após 18h)";
-}
-
-// ----- Premium --------------------------------------------------------------
-QuadraPremium::QuadraPremium(const std::string& nome, const std::string& localizacao,
-                             const TipoQuadra tipos[], int qtdTipos, double precoHora,
-                             TipoPolitica tipoPolitica, std::unique_ptr<EstrategiaPreco> estrategia)
-    : QuadraCoberta(nome, localizacao, tipos, qtdTipos, precoHora, tipoPolitica, std::move(estrategia)) {}
-// Premium combina cobertura e iluminação em um único adicional de 20%.
-// O adicional substitui, e não acumula, os adicionais isolados de Coberta e Iluminada.
-double QuadraPremium::calcularValorReserva(int duracao) const {
-    return Quadra::calcularValorReserva(duracao) * 1.20;
-}
-
-double QuadraPremium::calcularValorReserva(int duracao, int horarioInicio) const {
-    return Quadra::calcularValorReserva(duracao, horarioInicio) * 1.20;
-}
-
-std::string QuadraPremium::getCategoria() const {
-    return "Premium (coberta + iluminada, +20%)";
-}
+#endif
