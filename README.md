@@ -7,7 +7,6 @@
 [![Linguagem](https://img.shields.io/badge/Linguagem-C%2B%2B17-00599C?style=for-the-badge&logo=cplusplus&logoColor=white)](https://isocpp.org/)
 [![Interface](https://img.shields.io/badge/Interface-SFML%203-75A843?style=for-the-badge)](https://www.sfml-dev.org/)
 [![Build](https://img.shields.io/badge/Build-CMake-064F8C?style=for-the-badge&logo=cmake&logoColor=white)](https://cmake.org/)
-[![Automação](https://img.shields.io/badge/Compilação-GNU%20Make-2D6A9F?style=for-the-badge&logo=gnu&logoColor=white)](https://www.gnu.org/software/make/)
 
 [![Instituição](https://img.shields.io/badge/Universidade-UFV-174A7E?style=flat-square)](https://www.ufv.br/)
 [![Disciplina](https://img.shields.io/badge/Disciplina-INF%20112-2878B5?style=flat-square)](https://www.ufv.br/)
@@ -362,7 +361,5 @@ O programa utiliza `exemplos/entrada.txt` como arquivo de entrada e grava o rela
 **Universidade Federal de Viçosa · Ciência da Computação**
 
 *Projeto desenvolvido para a disciplina Programação II — INF 112.*
-
-![UFV](https://img.shields.io/badge/UFV-Universidade%20Federal%20de%20Vi%C3%A7osa-174A7E?style=for-the-badge) ![C++](https://img.shields.io/badge/Desenvolvido%20em-C%2B%2B17-00599C?style=for-the-badge)
 
 </div>
