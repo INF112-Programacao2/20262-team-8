@@ -1,19 +1,19 @@
 #include "modelos/reserva.hpp"
 #include "util/geradorId.hpp"
 
-Reserva* Reserva::reservasAtivas_[Reserva::MAX_ATIVAS];
-int Reserva::qtdAtivas_ = 0;
-
 // Dois intervalos [ini, fim) se sobrepoem quando cada um comeca antes de o outro terminar.
 static bool intervalosSeSobrepoem(int inicioA, int fimA, int inicioB, int fimB) {
     return inicioA < fimB && inicioB < fimA;
 }
-
+// Construtor da classe Reserva. Recebe o cliente, a quadra, a data da reserva, o horario de inicio, a duracao e o percentual de desconto.
 Reserva::Reserva(Cliente* cliente, Quadra* quadra, const std::string& dataReserva,
                  int horarioInicio, int duracao, int descontoPercentual) {
     id_ = proximoId<Reserva>();
     cliente_ = cliente;
     quadra_ = quadra;
+    quadraId_ = quadra != nullptr ? quadra->getId() : -1;
+    nomeQuadra_ = quadra != nullptr ? quadra->getNome() : "Quadra removida";
+    reembolsoPendente_ = false;
     dataReserva_ = dataReserva;
     horarioInicio_ = horarioInicio;
     duracao_ = duracao;
@@ -24,15 +24,12 @@ Reserva::Reserva(Cliente* cliente, Quadra* quadra, const std::string& dataReserv
     valorTotal_ = 0;
 
     solicitarCalculoValor();
-    adicionarReservaAtiva(this);
     if (cliente_ != nullptr) {
         cliente_->adicionarReserva(this);
     }
 }
 
-Reserva::~Reserva() {
-    removerReservaAtiva(this);
-}
+Reserva::~Reserva() = default;
 
 // Polimorfismo: o C++ escolhe a versao da subclasse real da quadra.
 void Reserva::solicitarCalculoValor() {
@@ -48,13 +45,28 @@ int Reserva::getId() const {
     return id_;
 }
 
-Cliente* Reserva::getCliente() const {
-    return cliente_;
+Cliente* Reserva::getCliente() { return cliente_; }
+
+const Cliente* Reserva::getCliente() const { return cliente_; }
+
+Quadra* Reserva::getQuadra() { return quadra_; }
+
+const Quadra* Reserva::getQuadra() const { return quadra_; }
+
+int Reserva::getQuadraId() const { return quadraId_; }
+
+std::string Reserva::getNomeQuadra() const { return nomeQuadra_; }
+
+bool Reserva::temReembolsoPendente() const { return reembolsoPendente_; }
+
+void Reserva::cancelarPorExclusao() {
+    if (status_ == StatusReserva::Confirmada) {
+        cancelarReserva(valorTotal_);
+        reembolsoPendente_ = true;
+    }
 }
 
-Quadra* Reserva::getQuadra() const {
-    return quadra_;
-}
+void Reserva::desvincularQuadra() { quadra_ = nullptr; }
 
 std::string Reserva::getDataReserva() const {
     return dataReserva_;
@@ -102,19 +114,17 @@ bool Reserva::estaAtiva() const {
 }
 
 void Reserva::concluir() {
-    status_ = StatusReserva::Concluida;
-    removerReservaAtiva(this);
+    if (estaAtiva()) status_ = StatusReserva::Concluida;
 }
 
 void Reserva::registrarFalta() {
-    status_ = StatusReserva::Falta;
-    removerReservaAtiva(this);
+    if (estaAtiva()) status_ = StatusReserva::Falta;
 }
 
 void Reserva::cancelarReserva(double reembolso) {
+    if (!estaAtiva()) return;
     status_ = StatusReserva::Cancelada;
     reembolso_ = reembolso;
-    removerReservaAtiva(this);
 }
 
 double Reserva::getReembolso() const {
@@ -128,7 +138,7 @@ bool Reserva::foiAvaliada() const {
 void Reserva::marcarAvaliada() {
     avaliada_ = true;
 }
-
+// Retorna true se a reserva conflita com outra reserva (mesma quadra, mesma data e horarios sobrepostos), false caso contrario.
 bool Reserva::temConflitoComOutraReserva(const Reserva& outra) const {
     if (dataReserva_ != outra.dataReserva_) {
         return false;
@@ -136,7 +146,7 @@ bool Reserva::temConflitoComOutraReserva(const Reserva& outra) const {
     return intervalosSeSobrepoem(horarioInicio_, getHorarioFim(), outra.horarioInicio_,
                                  outra.getHorarioFim());
 }
-
+// Retorna true se a reserva conflita com um pedido de reserva (mesma quadra, mesma data e horarios sobrepostos), false caso contrario.
 bool Reserva::conflitaCom(int quadraId, const std::string& data, int inicio, int duracao) const {
     if (!estaAtiva() || quadra_ == nullptr || quadra_->getId() != quadraId ||
         dataReserva_ != data) {
@@ -145,34 +155,3 @@ bool Reserva::conflitaCom(int quadraId, const std::string& data, int inicio, int
     return intervalosSeSobrepoem(horarioInicio_, getHorarioFim(), inicio, inicio + duracao);
 }
 
-// ----- lista estatica de reservas ativas ------------------------------------
-int Reserva::contarReservasAtivas() {
-    return qtdAtivas_;
-}
-
-Reserva* Reserva::getReservaAtiva(int indice) {
-    if (indice < 0 || indice >= qtdAtivas_) {
-        return nullptr;
-    }
-    return reservasAtivas_[indice];
-}
-
-void Reserva::adicionarReservaAtiva(Reserva* reserva) {
-    if (qtdAtivas_ < MAX_ATIVAS) {
-        reservasAtivas_[qtdAtivas_] = reserva;
-        qtdAtivas_++;
-    }
-}
-
-void Reserva::removerReservaAtiva(Reserva* reserva) {
-    for (int i = 0; i < qtdAtivas_; i++) {
-        if (reservasAtivas_[i] == reserva) {
-            // Puxa as seguintes uma posicao para tras (mantem a ordem).
-            for (int j = i; j < qtdAtivas_ - 1; j++) {
-                reservasAtivas_[j] = reservasAtivas_[j + 1];
-            }
-            qtdAtivas_--;
-            return;
-        }
-    }
-}
