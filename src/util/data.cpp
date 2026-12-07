@@ -60,6 +60,21 @@ bool Data::valida(const std::string& data) {
     return dia <= maximo;
 }
 
+std::string Data::paraISO(const std::string& dataBR) {
+    if (dataBR.size() != 10 || dataBR[2] != '/' || dataBR[5] != '/') return "";
+    for (int i = 0; i < 10; ++i) {
+        if (i == 2 || i == 5) continue;
+        if (dataBR[i] < '0' || dataBR[i] > '9') return "";
+    }
+    std::string iso = dataBR.substr(6, 4) + "-" + dataBR.substr(3, 2) + "-" + dataBR.substr(0, 2);
+    return valida(iso) ? iso : "";
+}
+
+std::string Data::paraBR(const std::string& dataISO) {
+    if (!valida(dataISO)) return dataISO;
+    return dataISO.substr(8, 2) + "/" + dataISO.substr(5, 2) + "/" + dataISO.substr(0, 4);
+}
+
 int Data::diferencaEmDias(const std::string& de, const std::string& ate) {
     return numeroDoDia(ate) - numeroDoDia(de);
 }
