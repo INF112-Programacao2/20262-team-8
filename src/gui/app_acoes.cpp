@@ -3,10 +3,14 @@
 #include <cctype>
 #include <string>
 
+// Ações da interface: cada acaoXxx() é chamada por um botão da GUI, valida os campos digitados,
+// delega a regra de negócio ao SistemaGestao (sistema_) e mostra o resultado na barra de status.
 using namespace ui;
 
+// Funções auxiliares visíveis apenas neste arquivo (namespace anônimo).
 namespace {
 
+// Formata um valor como "R$ 12,50" (arredonda para o centavo mais próximo).
 std::string dinheiro(double valor) {
     long centavosTotal = static_cast<long>(valor * 100 + 0.5);
     long reais = centavosTotal / 100;
@@ -17,11 +21,13 @@ std::string dinheiro(double valor) {
     return resultado;
 }
 
+// Formata com uma casa decimal e vírgula (ex.: 12.5 -> "12,5"), usado no campo de edição de preço.
 std::string decimalTexto(double valor) {
     int decimos = static_cast<int>(valor * 10 + 0.5);
     return std::to_string(decimos / 10) + "," + std::to_string(decimos % 10);
 }
 
+// Remove espaços nas pontas e converte para minúsculas, para comparar e-mails sem diferenciar formatação.
 std::string emailNormalizado(std::string email) {
     while (!email.empty() && std::isspace(static_cast<unsigned char>(email.front()))) {
         email.erase(0, 1);
@@ -35,6 +41,8 @@ std::string emailNormalizado(std::string email) {
     return email;
 }
 
+// Converte "DD/MM/AAAA" para "AAAA-MM-DD". Devolve string vazia se o formato for inválido.
+// Só checa o formato; a validade da data em si é conferida por SistemaGestao::dataValida.
 std::string dataBrParaIso(const std::string& data) {
     if (data.size() != 10 || data[2] != '/' || data[5] != '/') return "";
     for (int i = 0; i < 10; ++i) {
@@ -44,6 +52,8 @@ std::string dataBrParaIso(const std::string& data) {
     return data.substr(6, 4) + "-" + data.substr(3, 2) + "-" + data.substr(0, 2);
 }
 
+// Converte texto em inteiro não negativo (só dígitos, até 9 caracteres para não estourar o int).
+// Devolve false se o texto for inválido; nesse caso 'resultado' não é alterado.
 bool lerInteiro(const std::string& texto, int& resultado) {
     if (texto.empty() || texto.size() > 9) return false;
     int valor = 0;
@@ -55,6 +65,8 @@ bool lerInteiro(const std::string& texto, int& resultado) {
     return true;
 }
 
+// Converte texto em preço aceitando ponto ou vírgula como separador decimal (ex.: "25,50").
+// Só aceita preços maiores que zero.
 bool lerPreco(const std::string& texto, double& resultado) {
     double parteInteira = 0.0;
     double parteDecimal = 0.0;
@@ -85,6 +97,7 @@ bool lerPreco(const std::string& texto, double& resultado) {
 
 }  // namespace
 
+// Entrada do cliente: reaproveita o cadastro se o e-mail já existir; caso contrário, cria um novo.
 void App::acaoAcessarCliente() {
     const std::string nome = cNome_.valor();
     const std::string email = emailNormalizado(cEmail_.valor());
@@ -114,6 +127,7 @@ void App::acaoAcessarCliente() {
         }
     }
 
+    // E-mail ainda não cadastrado: cria o cliente e já o deixa logado.
     int id = sistema_.cadastrarClienteContato(nome, email);
     if (id == -1) {
         mensagem(sistema_.getUltimoErro(), false);
@@ -126,6 +140,7 @@ void App::acaoAcessarCliente() {
     mensagem("Cadastro criado. Bem-vindo(a), " + nome + "!", true);
 }
 
+// Cadastro feito pela tela de Clientes (gestor), sem passar pelo fluxo de acesso.
 void App::acaoCadastrarCliente() {
     int id = sistema_.cadastrarCliente(cNome_.valor(), cEmail_.valor());
     if (id == -1) {
@@ -141,6 +156,7 @@ void App::acaoCadastrarCliente() {
     mensagem("Cliente cadastrado. ID: " + std::to_string(id), true);
 }
 
+// Zera as faltas do cliente selecionado, desbloqueando o cadastro.
 void App::acaoDesbloquearCliente() {
     if (!sistema_.desbloquearCliente(cLista_.selecionadoId())) {
         mensagem(sistema_.getUltimoErro(), false);
@@ -150,6 +166,7 @@ void App::acaoDesbloquearCliente() {
     mensagem("Faltas do cliente zeradas.", true);
 }
 
+// Lê o formulário de nova quadra/espaço, valida e cadastra.
 void App::acaoCadastrarQuadra() {
     // Modalidades marcadas (mesma ordem dos botões)
     const TipoQuadra todas[11] = {TipoQuadra::Futebol, TipoQuadra::Basquete,
@@ -180,6 +197,7 @@ void App::acaoCadastrarQuadra() {
         }
     }
 
+    // Validações dos campos de texto
     if (qNome_.valor().empty()) {
         mensagem("O nome da quadra não pode ficar vazio.", false);
         return;
@@ -213,12 +231,14 @@ void App::acaoCadastrarQuadra() {
     mensagem("Espaço cadastrado. ID: " + std::to_string(id), true);
 }
 
+// Ativa ou inativa a quadra selecionada.
 void App::acaoAlternarQuadra() {
     const Quadra* selecionada = sistema_.buscarQuadra(qLista_.selecionadoId());
     if (selecionada == nullptr) {
         mensagem("Selecione um espaço.", false);
         return;
     }
+    // Uma quadra inativa só pode ser reativada depois que a manutenção for encerrada.
     if (!selecionada->isAtiva() && sistema_.quadraEmManutencao(selecionada->getId())) {
         mensagem("Este espaço está em manutenção. Encerre a manutenção antes de reativá-lo.", false);
         return;
@@ -232,6 +252,8 @@ void App::acaoAlternarQuadra() {
     mensagem("Situação do espaço atualizada.", true);
 }
 
+// Sincroniza os campos de edição (preço, estratégia e rótulos dos botões) com a quadra selecionada.
+// Também cancela qualquer confirmação de exclusão pendente.
 void App::carregarCamposQuadraSelecionada() {
     const Quadra* q = sistema_.buscarQuadra(qLista_.selecionadoId());
     qIdEdicaoCarregado_ = q ? q->getId() : -1;
@@ -247,10 +269,12 @@ void App::carregarCamposQuadraSelecionada() {
     qAlternar_.setRotulo(q->isAtiva() ? "Inativar espaço" : "Ativar espaço");
     const EstrategiaPreco* estrategia = q->getEstrategia();
     const std::string nomeEstrategia = estrategia ? estrategia->getNome() : "Padrão";
+    // Converte o nome da estratégia atual no índice do botão correspondente.
     selecionarEstrategia(nomeEstrategia == "Mensalista" ? 1 :
                          (nomeEstrategia == "Horário de pico" ? 2 : 0));
 }
 
+// Exclusão em dois cliques: o primeiro pede confirmação, o segundo exclui de fato.
 void App::acaoExcluirQuadra() {
     const int id = qLista_.selecionadoId();
     if (id < 0) { mensagem("Selecione um espaço para excluir.", false); return; }
@@ -272,6 +296,7 @@ void App::acaoExcluirQuadra() {
     mensagem("Espaço excluído.", true);
 }
 
+// Atualiza o preço-base por hora da quadra selecionada.
 void App::acaoAtualizarPreco() {
     if (qLista_.selecionadoId() < 0) {
         mensagem("Selecione um espaço antes de atualizar o preço.", false);
@@ -291,6 +316,7 @@ void App::acaoAtualizarPreco() {
     mensagemComAviso("Preço-base do espaço atualizado.");
 }
 
+// Aplica à quadra selecionada a estratégia de preço marcada (Padrão, Mensalista ou Horário de pico).
 void App::acaoAplicarEstrategia() {
     // A posição do botão é o número no enum
     TipoEstrategia tipo = TipoEstrategia::Padrao;
@@ -307,6 +333,7 @@ void App::acaoAplicarEstrategia() {
     mensagemComAviso("Estratégia de preço atualizada.");
 }
 
+// Cria uma reserva para o cliente logado na quadra selecionada, a partir de data, hora de início e duração.
 void App::acaoCriarReserva() {
     if (clienteAtualId_ == -1 || sistema_.buscarCliente(clienteAtualId_) == nullptr) {
         mensagem("Identifique-se novamente para realizar uma reserva.", false);
@@ -333,6 +360,7 @@ void App::acaoCriarReserva() {
         mensagem("Informe uma data válida no formato DD/MM/AAAA.", false);
         return;
     }
+    // Conflitos de horário, quadra inativa etc. são validados pelo sistema e voltam em getUltimoErro().
     int id = sistema_.criarReserva(clienteAtualId_, rQuadras_.selecionadoId(),
                                    dataIso, inicio, duracao);
     if (id == -1) {
@@ -347,6 +375,7 @@ void App::acaoCriarReserva() {
     mensagemComAviso("Reserva criada. Valor total: " + dinheiro(reserva->getValorTotal()) + ".");
 }
 
+// Marca a reserva selecionada como concluída.
 void App::acaoConcluirReserva() {
     if (!sistema_.concluirReserva(vLista_.selecionadoId())) {
         mensagem(sistema_.getUltimoErro(), false);
@@ -356,6 +385,7 @@ void App::acaoConcluirReserva() {
     mensagemComAviso("Reserva concluída.");
 }
 
+// Registra falta (no-show) na reserva selecionada; faltas em excesso bloqueiam o cliente.
 void App::acaoRegistrarFalta() {
     if (!sistema_.registrarFalta(vLista_.selecionadoId())) {
         mensagem(sistema_.getUltimoErro(), false);
@@ -365,6 +395,7 @@ void App::acaoRegistrarFalta() {
     mensagemComAviso("Falta registrada.");
 }
 
+// Cancela a reserva selecionada. O sistema devolve o valor do reembolso (negativo indica erro).
 void App::acaoCancelarReserva() {
     double reembolso = sistema_.cancelarReserva(vLista_.selecionadoId());
     if (reembolso < 0) {
@@ -375,6 +406,7 @@ void App::acaoCancelarReserva() {
     mensagemComAviso("Reserva cancelada. Reembolso: " + dinheiro(reembolso) + ".");
 }
 
+// Envia a avaliação (nota de 1 a 5 e comentário) do cliente logado para a quadra selecionada.
 void App::acaoAvaliar() {
     int nota = 0;
     if (!lerInteiro(aNota_.valor(), nota)) {
@@ -392,6 +424,7 @@ void App::acaoAvaliar() {
     mensagemComAviso("Avaliação enviada.");
 }
 
+// Agenda um período de manutenção para a quadra selecionada.
 void App::acaoRegistrarManutencao() {
     const std::string inicioIso = dataBrParaIso(mInicio_.valor());
     const std::string fimIso = dataBrParaIso(mFim_.valor());
@@ -416,6 +449,7 @@ void App::acaoRegistrarManutencao() {
     mensagemComAviso("Manutenção registrada.");
 }
 
+// Encerra a manutenção selecionada, liberando a quadra para novas reservas.
 void App::acaoEncerrarManutencao() {
     if (!sistema_.encerrarManutencao(mLista_.selecionadoId())) {
         mensagem(sistema_.getUltimoErro(), false);
@@ -424,4 +458,3 @@ void App::acaoEncerrarManutencao() {
     atualizarListas();
     mensagem("Manutenção encerrada: o espaço volta a aceitar reservas.", true);
 }
-
