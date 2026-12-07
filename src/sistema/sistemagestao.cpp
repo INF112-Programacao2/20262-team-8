@@ -8,29 +8,56 @@ SistemaGestao::SistemaGestao()
       quadras_(mensagens_),
       reservas_(mensagens_, relogio_, clientes_, quadras_),
       manutencoes_(mensagens_, relogio_, quadras_, reservas_),
-      avaliacoes_(mensagens_, reservas_) {
+      avaliacoes_(mensagens_, reservas_, clientes_, quadras_) {
     reservas_.definirConsultaManutencao(&manutencoes_);
+}
+
+// Cadastro compartilhado: a interface e o modo headless trabalham com os mesmos espacos.
+void SistemaGestao::cadastrarEspacosUFV() {
+    if (getQtdQuadras() > 0) return;
+    const std::string local = "Avenida P. H. Rolfs, s/nº, Campus Universitário, Viçosa-MG";
+    const TipoQuadra atletismo[] = {TipoQuadra::Atletismo};
+    const TipoQuadra dojo[] = {TipoQuadra::Basquete, TipoQuadra::Futsal, TipoQuadra::Volei, TipoQuadra::Handebol};
+    const TipoQuadra natacao[] = {TipoQuadra::Natacao};
+    const TipoQuadra futsal[] = {TipoQuadra::Futsal};
+    const TipoQuadra volei[] = {TipoQuadra::Volei};
+    // Categoria representa os recursos fisicos do espaco:
+    // Simples = descoberta e sem iluminacao; Iluminada = descoberta e iluminada;
+    // Premium = coberta e iluminada, com adicional unico de 20%.
+    // Cada espaco recebe tambem uma politica de cancelamento definida.
+    cadastrarQuadra("Pista de Atletismo da UFV", local, 20.0, Categoria::Iluminada,
+                    atletismo, 1, TipoPolitica::Moderada);
+    cadastrarQuadra("Dojo da UFV", local, 50.0, Categoria::Premium,
+                    dojo, 4, TipoPolitica::Flexivel);
+    cadastrarQuadra("Piscina Olímpica da UFV", local, 70.0, Categoria::Simples,
+                    natacao, 1, TipoPolitica::Rigida);
+    cadastrarQuadra("Quadra de Futsal da UFV", local, 50.0, Categoria::Premium,
+                    futsal, 1, TipoPolitica::Moderada);
+    cadastrarQuadra("Quadra de Vôlei do DCE", local, 40.0, Categoria::Premium,
+                    volei, 1, TipoPolitica::Flexivel);
 }
 
 // ===================================================== data de hoje ====
 bool SistemaGestao::definirDataHoje(const std::string& data) {
-    if (!relogio_.definirData(data)) {
-        mensagens_.erro("Data de hoje inválida. Use o formato AAAA-MM-DD.");
-        return false;
-    }
-    return true;
+    return executarOperacao<bool>([&]() {
+        if (!relogio_.definirData(data)) {
+            throw ErroValidacao("Data de hoje inválida. Use o formato DD/MM/AAAA.");
+        }
+        return true;
+    }, false);
 }
 
 std::string SistemaGestao::getDataHoje() const {
     return relogio_.getData();
 }
-
+// ===================================================== hora de agora ====
 bool SistemaGestao::definirHoraAgora(int hora) {
-    if (!relogio_.definirHora(hora)) {
-        mensagens_.erro("Hora inválida (0 a 23).");
-        return false;
-    }
-    return true;
+    return executarOperacao<bool>([&]() {
+        if (!relogio_.definirHora(hora)) {
+            throw ErroValidacao("Hora inválida (0 a 23).");
+        }
+        return true;
+    }, false);
 }
 
 int SistemaGestao::getHoraAgora() const {
@@ -39,66 +66,117 @@ int SistemaGestao::getHoraAgora() const {
 
 // ============================================================ cadastros ====
 int SistemaGestao::cadastrarCliente(const std::string& nome, const std::string& email) {
-    return clientes_.cadastrar(nome, email);
+    return executarOperacao<int>([&]() { return clientes_.cadastrar(nome, email); }, -1);
+}
+
+int SistemaGestao::cadastrarClienteContato(const std::string& nome, const std::string& contato) {
+    return executarOperacao<int>([&]() { return clientes_.cadastrarContato(nome, contato); }, -1);
 }
 
 int SistemaGestao::cadastrarQuadra(const std::string& nome, const std::string& localizacao,
                                    double precoHora, Categoria categoria,
                                    const TipoQuadra tipos[], int qtdTipos,
                                    TipoPolitica politica) {
-    return quadras_.cadastrar(nome, localizacao, precoHora, categoria, tipos, qtdTipos, politica);
+    return executarOperacao<int>([&]() {
+        return quadras_.cadastrar(nome, localizacao, precoHora, categoria, tipos, qtdTipos, politica);
+    }, -1);
+}
+// ============================================================ clientes ====
+bool SistemaGestao::alternarAtivaQuadra(int quadraId) {
+    return executarOperacao<bool>([&]() { return quadras_.alternarAtiva(quadraId); }, false);
 }
 
-bool SistemaGestao::alternarAtivaQuadra(int quadraId) {
-    return quadras_.alternarAtiva(quadraId);
+bool SistemaGestao::definirPrecoQuadra(int quadraId, double precoHora) {
+    return executarOperacao<bool>([&]() { return quadras_.definirPreco(quadraId, precoHora); }, false);
+}
+
+bool SistemaGestao::editarQuadra(int quadraId, const std::string& nome,
+                                  const std::string& localizacao, double precoHora) {
+    return executarOperacao<bool>([&]() {
+        return quadras_.editar(quadraId, nome, localizacao, precoHora);
+    }, false);
+}
+// ============================================================ quadras ====
+bool SistemaGestao::excluirQuadra(int quadraId) {
+    return executarOperacao<bool>([&]() {
+        const Quadra* quadra = buscarQuadra(quadraId);
+        if (quadra == nullptr) {
+            throw ErroNaoEncontrado("Selecione uma quadra.");
+        }
+
+        const std::string nomeQuadra = quadra->getNome();
+        const int reservasCanceladas = reservas_.prepararExclusaoQuadra(quadraId);
+        const int avaliacoesRemovidas = avaliacoes_.removerDaQuadra(quadraId);
+        const int manutencoesRemovidas = manutencoes_.removerDaQuadra(quadraId);
+        if (!quadras_.excluir(quadraId)) {
+            throw ErroNaoEncontrado("Não foi possível excluir a quadra selecionada.");
+        }
+
+        std::string aviso = "Quadra '" + nomeQuadra + "' excluída.";
+        if (reservasCanceladas > 0) {
+            aviso += " " + std::to_string(reservasCanceladas) +
+                     " reserva(s) cancelada(s), com reembolso integral registrado como pendente.";
+        }
+        if (avaliacoesRemovidas > 0 || manutencoesRemovidas > 0) {
+            aviso += " Avaliações e manutenções vinculadas foram removidas.";
+        }
+        mensagens_.aviso(aviso);
+        return true;
+    }, false);
 }
 
 bool SistemaGestao::definirEstrategiaQuadra(int quadraId, TipoEstrategia tipo) {
-    return quadras_.definirEstrategia(quadraId, tipo);
+    return executarOperacao<bool>([&]() { return quadras_.definirEstrategia(quadraId, tipo); }, false);
 }
 
 bool SistemaGestao::desbloquearCliente(int clienteId) {
-    return clientes_.desbloquear(clienteId);
+    return executarOperacao<bool>([&]() { return clientes_.desbloquear(clienteId); }, false);
 }
 
 // ============================================================ reservas ====
 int SistemaGestao::criarReserva(int clienteId, int quadraId, const std::string& data,
                                 int horarioInicio) {
-    return reservas_.criar(clienteId, quadraId, data, horarioInicio);
+    return executarOperacao<int>([&]() {
+        return reservas_.criar(clienteId, quadraId, data, horarioInicio);
+    }, -1);
 }
 
 int SistemaGestao::criarReserva(int clienteId, int quadraId, const std::string& data,
                                 int horarioInicio, int duracao) {
-    return reservas_.criar(clienteId, quadraId, data, horarioInicio, duracao);
+    return executarOperacao<int>([&]() {
+        return reservas_.criar(clienteId, quadraId, data, horarioInicio, duracao);
+    }, -1);
 }
 
 Reserva* SistemaGestao::criarReserva(Cliente& cliente, Quadra& quadra, const std::string& data,
                                      int horarioInicio, int duracaoHoras) {
-    return reservas_.criar(cliente, quadra, data, horarioInicio, duracaoHoras);
+    return executarOperacao<Reserva*>([&]() {
+        return reservas_.criar(cliente, quadra, data, horarioInicio, duracaoHoras);
+    }, nullptr);
 }
 
 double SistemaGestao::cancelarReserva(int reservaId) {
-    return reservas_.cancelar(reservaId);
+    return executarOperacao<double>([&]() { return reservas_.cancelar(reservaId); }, -1.0);
 }
 
 bool SistemaGestao::cancelarReserva(Reserva& reserva) {
-    return reservas_.cancelar(reserva);
+    return executarOperacao<bool>([&]() { return reservas_.cancelar(reserva); }, false);
 }
 
 bool SistemaGestao::concluirReserva(int reservaId) {
-    return reservas_.concluir(reservaId);
+    return executarOperacao<bool>([&]() { return reservas_.concluir(reservaId); }, false);
 }
 
 bool SistemaGestao::registrarFalta(int reservaId) {
-    return reservas_.registrarFalta(reservaId);
+    return executarOperacao<bool>([&]() { return reservas_.registrarFalta(reservaId); }, false);
 }
 
 int SistemaGestao::contarReservasAtivas() const {
-    return Reserva::contarReservasAtivas();
+    return reservas_.contarAtivas();
 }
 
 const Reserva* SistemaGestao::getReservaAtiva(int indice) const {
-    return Reserva::getReservaAtiva(indice);  // ja devolve nullptr se for invalido
+    return reservas_.obterAtiva(indice);
 }
 
 bool SistemaGestao::verificarDisponibilidade(const Quadra& quadra, const std::string& data,
@@ -108,7 +186,14 @@ bool SistemaGestao::verificarDisponibilidade(const Quadra& quadra, const std::st
 
 // ========================================================== avaliacoes ====
 int SistemaGestao::avaliarReserva(int reservaId, int nota, const std::string& comentario) {
-    return avaliacoes_.avaliar(reservaId, nota, comentario);
+    return executarOperacao<int>([&]() { return avaliacoes_.avaliar(reservaId, nota, comentario); }, -1);
+}
+
+int SistemaGestao::avaliarQuadra(int clienteId, int quadraId, int nota,
+                                  const std::string& comentario) {
+    return executarOperacao<int>([&]() {
+        return avaliacoes_.avaliarQuadra(clienteId, quadraId, nota, comentario);
+    }, -1);
 }
 
 double SistemaGestao::mediaDaQuadra(int quadraId) const {
@@ -126,11 +211,13 @@ bool SistemaGestao::quadraEmDestaque(int quadraId) const {
 // ========================================================== manutencao ====
 int SistemaGestao::registrarManutencao(int quadraId, const std::string& dataInicio,
                                        const std::string& dataFim, const std::string& motivo) {
-    return manutencoes_.registrar(quadraId, dataInicio, dataFim, motivo);
+    return executarOperacao<int>([&]() {
+        return manutencoes_.registrar(quadraId, dataInicio, dataFim, motivo);
+    }, -1);
 }
 
 bool SistemaGestao::encerrarManutencao(int manutencaoId) {
-    return manutencoes_.encerrar(manutencaoId);
+    return executarOperacao<bool>([&]() { return manutencoes_.encerrar(manutencaoId); }, false);
 }
 
 bool SistemaGestao::quadraEmManutencao(int quadraId) const {
@@ -196,6 +283,10 @@ std::string SistemaGestao::getUltimoErro() const {
 
 std::string SistemaGestao::getUltimoAviso() const {
     return mensagens_.getAviso();
+}
+
+void SistemaGestao::limparMensagens() {
+    mensagens_.limpar();
 }
 
 // ================================================================ datas ====
