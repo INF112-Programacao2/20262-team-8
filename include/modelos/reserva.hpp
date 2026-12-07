@@ -1,97 +1,157 @@
-#ifndef RESERVA_HPP
-#define RESERVA_HPP
+#include "modelos/reserva.hpp"
+#include "util/geradorId.hpp"
 
-#include <string>
-#include "enums/StatusReserva.hpp"
-#include "modelos/cliente.hpp"
-#include "modelos/quadra.hpp"
+// Dois intervalos [ini, fim) se sobrepoem quando cada um comeca antes de o outro terminar.
+static bool intervalosSeSobrepoem(int inicioA, int fimA, int inicioB, int fimB) {
+    return inicioA < fimB && inicioB < fimA;
+}
+// Construtor da classe Reserva. Recebe o cliente, a quadra, a data da reserva, o horario de inicio, a duracao e o percentual de desconto.
+Reserva::Reserva(Cliente* cliente, Quadra* quadra, const std::string& dataReserva,
+                 int horarioInicio, int duracao, int descontoPercentual) {
+    id_ = proximoId<Reserva>();
+    cliente_ = cliente;
+    quadra_ = quadra;
+    quadraId_ = quadra != nullptr ? quadra->getId() : -1;
+    nomeQuadra_ = quadra != nullptr ? quadra->getNome() : "Quadra removida";
+    reembolsoPendente_ = false;
+    dataReserva_ = dataReserva;
+    horarioInicio_ = horarioInicio;
+    duracao_ = duracao;
+    desconto_ = descontoPercentual;
+    reembolso_ = 0;
+    status_ = StatusReserva::Confirmada;
+    avaliada_ = false;
+    valorTotal_ = 0;
 
-// Armazena data, horário, duração, valor, desconto e estado da reserva.
-// Mantém referências ao cliente e ao espaço, enquanto o ServicoReservas
-// é responsável pela propriedade e destruição do objeto Reserva.
-class Reserva {
-public:
-    static const int MAX_RESERVAS = 500;
-    // Alias mantido para compatibilidade com codigo anterior; o limite agora e do historico,
-    // nao de uma lista estatica global de reservas ativas.
-    static const int MAX_ATIVAS = MAX_RESERVAS;
+    solicitarCalculoValor();
+    if (cliente_ != nullptr) {
+        cliente_->adicionarReserva(this);
+    }
+}
 
-    // O id e gerado automaticamente. O valor e calculado na criacao (com o cupom, se houver).
-    // A reserva e registrada no historico do cliente; o ServicoReservas e seu proprietario.
+Reserva::~Reserva() = default;
 
-    Reserva(Cliente* cliente, Quadra* quadra, const std::string& dataReserva, int horarioInicio,
-            int duracao, int descontoPercentual = 0);
-    ~Reserva();
+// Polimorfismo: o C++ escolhe a versao da subclasse real da quadra.
+void Reserva::solicitarCalculoValor() {
+    if (quadra_ != nullptr) {
+        double valorSemDesconto = quadra_->calcularValorReserva(duracao_, horarioInicio_);
+        valorTotal_ = valorSemDesconto * (100 - desconto_) / 100.0;
+    } else {
+        valorTotal_ = 0.0;
+    }
+}
 
-    int getId() const;
-    const Cliente* getCliente() const;
-    const Quadra* getQuadra() const;
-    int getQuadraId() const;
-    std::string getNomeQuadra() const;
-    bool temReembolsoPendente() const;
-    std::string getDataReserva() const;
-    int getHorarioInicio() const;
-    int getDuracaoHoras() const;
-    int getHorarioFim() const;
-    double getValorTotal() const;
-    int getDesconto() const;
+int Reserva::getId() const {
+    return id_;
+}
 
-    // Estados: Confirmada -> Concluida, Cancelada ou Falta.
-    // Sair de "Confirmada" tira a reserva da lista de ativas.
-    StatusReserva getStatus() const;
-    std::string getStatusTexto() const;
-    bool estaAtiva() const;
-    double getReembolso() const;
+Cliente* Reserva::getCliente() { return cliente_; }
 
-    // Cada reserva concluida pode receber uma unica avaliacao.
-    bool foiAvaliada() const;
+const Cliente* Reserva::getCliente() const { return cliente_; }
 
-    // Conflito de horario com outra reserva (mesma data e horarios que se sobrepoem).
-    // Compara so data e horario: nao olha a quadra nem o status das reservas.
+Quadra* Reserva::getQuadra() { return quadra_; }
 
-    bool temConflitoComOutraReserva(const Reserva& outra) const;
-    // Conflito com um pedido de reserva (so reservas confirmadas ocupam o horario).
-    bool conflitaCom(int quadraId, const std::string& data, int inicio, int duracao) const;
+const Quadra* Reserva::getQuadra() const { return quadra_; }
 
-private:
-    friend class ServicoReservas;
-    friend class ServicoAvaliacoes;
+int Reserva::getQuadraId() const { return quadraId_; }
 
-    // Os servicos controlam as transicoes de estado; o usuario so consulta a reserva.
-    Cliente* getCliente();
-    Quadra* getQuadra();
-    void cancelarPorExclusao();
-    void desvincularQuadra();
-    void concluir();
-    void registrarFalta();
-    void cancelarReserva(double reembolso);
-    void marcarAvaliada();
+std::string Reserva::getNomeQuadra() const { return nomeQuadra_; }
 
-    // O ServicoReservas cria a reserva sob std::unique_ptr e transfere sua posse
-    // para a Colecao; os historicos de Cliente mantem apenas referencias nao proprietarias.
-    Reserva(const Reserva&) = delete;
-    Reserva& operator=(const Reserva&) = delete;
-    Reserva(Reserva&&) = delete;
-    Reserva& operator=(Reserva&&) = delete;
+bool Reserva::temReembolsoPendente() const { return reembolsoPendente_; }
 
-    // Calcula o valor (so o construtor precisa chamar).
-    void solicitarCalculoValor();
+void Reserva::cancelarPorExclusao() {
+    if (status_ == StatusReserva::Confirmada) {
+        cancelarReserva(valorTotal_);
+        reembolsoPendente_ = true;
+    }
+}
 
-    int id_;
-    Cliente* cliente_;
-    Quadra* quadra_;
-    int quadraId_;
-    std::string nomeQuadra_;
-    bool reembolsoPendente_;
-    std::string dataReserva_;
-    int horarioInicio_;
-    int duracao_;
-    int desconto_;      // cupom (%) usado nesta reserva
-    double valorTotal_; // calculado na criacao, via polimorfismo
-    double reembolso_;  // quanto foi devolvido, se foi cancelada
-    StatusReserva status_;
-    bool avaliada_;
+void Reserva::desvincularQuadra() { quadra_ = nullptr; }
 
-};
+std::string Reserva::getDataReserva() const {
+    return dataReserva_;
+}
 
-#endif
+int Reserva::getHorarioInicio() const {
+    return horarioInicio_;
+}
+
+int Reserva::getDuracaoHoras() const {
+    return duracao_;
+}
+
+int Reserva::getHorarioFim() const {
+    return horarioInicio_ + duracao_;
+}
+
+double Reserva::getValorTotal() const {
+    return valorTotal_;
+}
+
+int Reserva::getDesconto() const {
+    return desconto_;
+}
+
+StatusReserva Reserva::getStatus() const {
+    return status_;
+}
+
+std::string Reserva::getStatusTexto() const {
+    if (status_ == StatusReserva::Concluida) {
+        return "Concluída";
+    }
+    if (status_ == StatusReserva::Cancelada) {
+        return "Cancelada";
+    }
+    if (status_ == StatusReserva::Falta) {
+        return "Falta";
+    }
+    return "Confirmada";
+}
+
+bool Reserva::estaAtiva() const {
+    return status_ == StatusReserva::Confirmada;
+}
+
+void Reserva::concluir() {
+    if (estaAtiva()) status_ = StatusReserva::Concluida;
+}
+
+void Reserva::registrarFalta() {
+    if (estaAtiva()) status_ = StatusReserva::Falta;
+}
+
+void Reserva::cancelarReserva(double reembolso) {
+    if (!estaAtiva()) return;
+    status_ = StatusReserva::Cancelada;
+    reembolso_ = reembolso;
+}
+
+double Reserva::getReembolso() const {
+    return reembolso_;
+}
+
+bool Reserva::foiAvaliada() const {
+    return avaliada_;
+}
+
+void Reserva::marcarAvaliada() {
+    avaliada_ = true;
+}
+// Retorna true se a reserva conflita com outra reserva (mesma quadra, mesma data e horarios sobrepostos), false caso contrario.
+bool Reserva::temConflitoComOutraReserva(const Reserva& outra) const {
+    if (dataReserva_ != outra.dataReserva_) {
+        return false;
+    }
+    return intervalosSeSobrepoem(horarioInicio_, getHorarioFim(), outra.horarioInicio_,
+                                 outra.getHorarioFim());
+}
+// Retorna true se a reserva conflita com um pedido de reserva (mesma quadra, mesma data e horarios sobrepostos), false caso contrario.
+bool Reserva::conflitaCom(int quadraId, const std::string& data, int inicio, int duracao) const {
+    if (!estaAtiva() || quadra_ == nullptr || quadra_->getId() != quadraId ||
+        dataReserva_ != data) {
+        return false;
+    }
+    return intervalosSeSobrepoem(horarioInicio_, getHorarioFim(), inicio, inicio + duracao);
+}
+
