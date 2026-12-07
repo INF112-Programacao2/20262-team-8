@@ -1,38 +1,46 @@
 #include "sistema/servicoAvaliacoes.hpp"
-
-ServicoAvaliacoes::ServicoAvaliacoes(Mensagens& mensagens, ServicoReservas& reservas)
-    : mensagens_(mensagens), reservas_(reservas) {}
+#include "sistema/excecoes.hpp"
+#include "util/limitesEntrada.hpp"
+#include <memory>
+#include <utility>
+// Construtor da classe ServicoAvaliacoes. Recebe referencias para os servicos de mensagens, reservas, clientes e quadras.
+ServicoAvaliacoes::ServicoAvaliacoes(Mensagens& mensagens, ServicoReservas& reservas,
+                                     ServicoClientes& clientes, ServicoQuadras& quadras)
+    : mensagens_(mensagens), reservas_(reservas), clientes_(clientes), quadras_(quadras) {}
 
 int ServicoAvaliacoes::avaliar(int reservaId, int nota, const std::string& comentario) {
     mensagens_.limpar();
     Reserva* reserva = reservas_.achar(reservaId);
     if (reserva == nullptr) {
-        mensagens_.erro("Selecione uma reserva concluída.");
-        return -1;
+        throw ErroNaoEncontrado("Selecione uma reserva concluída.");
     }
     if (reserva->getStatus() != StatusReserva::Concluida) {
-        mensagens_.erro("Só é possível avaliar reservas concluídas.");
-        return -1;
+        throw ErroEstadoInvalido("Só é possível avaliar reservas concluídas.");
     }
     if (reserva->foiAvaliada()) {
-        mensagens_.erro("Essa reserva já foi avaliada.");
-        return -1;
+        throw ErroEstadoInvalido("Essa reserva já foi avaliada.");
     }
     if (nota < 1 || nota > 5) {
-        mensagens_.erro("A nota deve ser de 1 a 5.");
-        return -1;
+        throw ErroValidacao("A nota deve ser de 1 a 5.");
+    }
+    if (comentario.size() > LimitesEntrada::COMENTARIO) {
+        throw ErroLimite("O comentário excede 1000 caracteres.");
     }
 
     Quadra* quadra = reserva->getQuadra();
+    if (quadra == nullptr) { throw ErroNaoEncontrado("A quadra desta reserva não está mais cadastrada."); }
     Cliente* cliente = reserva->getCliente();
 
-    Avaliacao* nova = new Avaliacao(reservaId, cliente->getId(), quadra->getId(), nota, comentario);
-    avaliacoes_.adicionar(nova);
+    std::unique_ptr<Avaliacao> nova = std::make_unique<Avaliacao>(
+        reservaId, cliente->getId(), quadra->getId(), nota, comentario);
+    const int idNova = nova->getId();
+    const bool reclamacao = nova->ehReclamacao();
+    avaliacoes_.adicionar(std::move(nova));
     reserva->marcarAvaliada();
 
     // Cliente insatisfeito (a avaliacao diz se e reclamacao): a quadra recebe
     // uma reclamacao e o cliente ganha um cupom de compensacao.
-    if (nova->ehReclamacao()) {
+    if (reclamacao) {
         quadra->adicionarReclamacao();
         cliente->receberCupom(CUPOM_RECLAMACAO);
         mensagens_.aviso("Cliente insatisfeito: ganhou cupom de " +
@@ -46,9 +54,51 @@ int ServicoAvaliacoes::avaliar(int reservaId, int nota, const std::string& comen
                                         " reclamações e entrou em revisão (inativa).");
         }
     }
-    return nova->getId();
+    return idNova;
 }
-
+// Avalia uma quadra diretamente (sem reserva). Retorna o id da avaliacao, ou -1 se der erro.
+int ServicoAvaliacoes::avaliarQuadra(int clienteId, int quadraId, int nota,
+                                      const std::string& comentario) {
+    mensagens_.limpar();
+    Cliente* cliente = clientes_.achar(clienteId);
+    Quadra* quadra = quadras_.achar(quadraId);
+    if (cliente == nullptr) {
+        throw ErroNaoEncontrado("Identifique-se novamente antes de avaliar uma quadra.");
+    }
+    if (quadra == nullptr) {
+        throw ErroNaoEncontrado("Selecione uma quadra para avaliar.");
+    }
+    if (nota < 1 || nota > 5) {
+        throw ErroValidacao("A nota deve ser de 1 a 5.");
+    }
+    if (comentario.size() > LimitesEntrada::COMENTARIO) {
+        throw ErroLimite("O comentário excede 1000 caracteres.");
+    }
+    for (int i = 0; i < avaliacoes_.tamanho(); ++i) {
+        const Avaliacao* existente = avaliacoes_.obter(i);
+        if (existente->getClienteId() == clienteId && existente->getQuadraId() == quadraId) {
+            throw ErroEstadoInvalido("Você já avaliou esta quadra.");
+        }
+    }
+// Cria a avaliacao e adiciona na colecao.
+    std::unique_ptr<Avaliacao> nova = std::make_unique<Avaliacao>(
+        -1, clienteId, quadraId, nota, comentario);
+    const int idNova = nova->getId();
+    const bool reclamacao = nova->ehReclamacao();
+    avaliacoes_.adicionar(std::move(nova));
+    if (reclamacao) {
+        quadra->adicionarReclamacao();
+        cliente->receberCupom(CUPOM_RECLAMACAO);
+        mensagens_.aviso("Você recebeu um cupom de " +
+                         std::to_string(CUPOM_RECLAMACAO) + "% na próxima reserva.");
+        if (quadra->getReclamacoes() >= RECLAMACOES_PARA_REVISAO && quadra->isAtiva()) {
+            quadra->setAtiva(false);
+            mensagens_.acrescentarAviso(" A quadra entrou em revisão após receber reclamações.");
+        }
+    }
+    return idNova;
+}
+// Calcula a média das notas de avaliação de uma quadra. Retorna 0 se não houver avaliações.
 double ServicoAvaliacoes::mediaDaQuadra(int quadraId) const {
     int soma = 0;
     int quantidade = 0;
@@ -63,7 +113,7 @@ double ServicoAvaliacoes::mediaDaQuadra(int quadraId) const {
     }
     return (double)soma / quantidade;
 }
-
+// Conta quantas avaliacoes existem para uma quadra.
 int ServicoAvaliacoes::contarDaQuadra(int quadraId) const {
     int quantidade = 0;
     for (int i = 0; i < avaliacoes_.tamanho(); i++) {
@@ -79,7 +129,19 @@ bool ServicoAvaliacoes::quadraEmDestaque(int quadraId) const {
     return contarDaQuadra(quadraId) >= MIN_AVALIACOES_DESTAQUE &&
            mediaDaQuadra(quadraId) >= MEDIA_DESTAQUE;
 }
-
+// Remove todas as avaliacoes de uma quadra (quando ela for removida do sistema).
+int ServicoAvaliacoes::removerDaQuadra(int quadraId) {
+    int removidas = 0;
+    for (int i = avaliacoes_.tamanho() - 1; i >= 0; --i) {
+        Avaliacao* avaliacao = avaliacoes_.obter(i);
+        if (avaliacao != nullptr && avaliacao->getQuadraId() == quadraId) {
+            avaliacoes_.removerPorId(avaliacao->getId());
+            ++removidas;
+        }
+    }
+    return removidas;
+}
+// Remove todas as avaliacoes de um cliente (quando ele for removido do sistema).
 int ServicoAvaliacoes::quantidade() const {
     return avaliacoes_.tamanho();
 }
