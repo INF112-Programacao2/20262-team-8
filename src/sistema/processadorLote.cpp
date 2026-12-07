@@ -1,18 +1,23 @@
 #include "sistema/processadorLote.hpp"
+#include "util/data.hpp"
+#include "util/limitesEntrada.hpp"
+#include "sistema/excecoes.hpp"
 
 #include <fstream>
 #include <stdexcept>
 #include <string>
-
+// Construtor da classe ProcessadorLote. Recebe uma referencia para o sistema de gestao.
 ProcessadorLote::ProcessadorLote(SistemaGestao& sistema)
-    : sistema_(sistema), qtdComandos_(0), qtdErros_(0), qtdConflitos_(0) {}
+    : sistema_(sistema), qtdComandos_(0), qtdErros_(0), qtdConflitos_(0) {
+    sistema_.cadastrarEspacosUFV();
+}
 
 std::string ProcessadorLote::getErro() const { return erro_; }
 int ProcessadorLote::getQtdComandos() const { return qtdComandos_; }
 int ProcessadorLote::getQtdErros() const { return qtdErros_; }
 
 // ------------------------------------------------------------- apoio de texto ----
-
+// Retira espacos, tabs e \r do inicio e do fim do texto.
 std::string ProcessadorLote::limpar(const std::string& texto) {
     int inicio = 0;
     int fim = static_cast<int>(texto.size());
@@ -24,7 +29,7 @@ std::string ProcessadorLote::limpar(const std::string& texto) {
     }
     return texto.substr(inicio, fim - inicio);
 }
-
+// Converte o texto para maiusculas (nao mexe nos outros caracteres).
 std::string ProcessadorLote::maiusculas(const std::string& texto) {
     std::string r = texto;
     for (std::string::size_type i = 0; i < r.size(); i++) {
@@ -54,7 +59,7 @@ int ProcessadorLote::dividir(const std::string& texto, char separador, std::stri
     qtd++;
     return qtd;
 }
-
+//
 bool ProcessadorLote::lerInteiro(const std::string& texto, int& valor) {
     try {
         std::string::size_type usados = 0;
@@ -131,6 +136,10 @@ bool ProcessadorLote::lerModalidade(const std::string& texto, TipoQuadra& tipo) 
     else if (t == "BEACHTENNIS") tipo = TipoQuadra::BeachTennis;
     else if (t == "PADEL") tipo = TipoQuadra::Padel;
     else if (t == "HANDEBOL") tipo = TipoQuadra::Handebol;
+    else if (t == "ATLETISMO") tipo = TipoQuadra::Atletismo;
+    else if (t == "NATACAO" || t == "NATAÇÃO") tipo = TipoQuadra::Natacao;
+    else if (t == "FUTSAL") tipo = TipoQuadra::Futsal;
+    else if (t == "FUTEBOLSOCIETY" || t == "FUTEBOL SOCIETY") tipo = TipoQuadra::FutebolSociety;
     else return false;
     return true;
 }
@@ -150,19 +159,23 @@ std::string ProcessadorLote::decimal(double valor) {
 std::string ProcessadorLote::dinheiro(double valor) { return "R$ " + decimal(valor); }
 
 // ------------------------------------------------------------------- comandos ----
-
+// Executa uma linha. Devolve true se deu certo; "resultado" recebe o texto do log.
 bool ProcessadorLote::executarComando(const std::string& linha, std::string& resultado) {
+    // Cada linha comeca sem mensagens residuais do comando anterior.
+    sistema_.limparMensagens();
     const int MAX_CAMPOS = 8;
     std::string c[MAX_CAMPOS];
     int n = dividir(linha, ';', c, MAX_CAMPOS);
     std::string comando = maiusculas(c[0]);
     int id = 0;
     bool ok = true;
-
+    // Comandos de cadastro e configuracao do sistema
     if (comando == "HOJE") {
-        if (n < 2) { resultado = "Uso: HOJE;AAAA-MM-DD"; return false; }
-        ok = sistema_.definirDataHoje(c[1]);
-        resultado = ok ? "Data de hoje: " + c[1] : sistema_.getUltimoErro();
+        if (n < 2) { resultado = "Uso: HOJE;DD/MM/AAAA"; return false; }
+        const std::string dataISO = Data::paraISO(c[1]);
+        ok = !dataISO.empty() && sistema_.definirDataHoje(dataISO);
+        resultado = ok ? "Data de hoje: " + Data::paraBR(dataISO) :
+                 (dataISO.empty() ? "Data invalida. Use DD/MM/AAAA." : sistema_.getUltimoErro());
     } else if (comando == "HORA") {
         int hora = 0;
         if (n < 2 || !lerInteiro(c[1], hora)) { resultado = "Uso: HORA;0-23"; return false; }
@@ -198,6 +211,44 @@ bool ProcessadorLote::executarComando(const std::string& linha, std::string& res
         id = sistema_.cadastrarQuadra(c[1], c[2], preco, categoria, tipos, qtdTipos, politica);
         ok = id >= 0;
         resultado = ok ? "Quadra cadastrada (id=" + std::to_string(id) + ")" : sistema_.getUltimoErro();
+    } else if (comando == "PRECO") {
+        double preco = 0;
+        if (n < 3 || !lerInteiro(c[1], id) || !lerDecimal(c[2], preco)) {
+            resultado = "Uso: PRECO;idQuadra;precoHora"; return false;
+        }
+        ok = sistema_.definirPrecoQuadra(id, preco);
+        resultado = ok ? "Preco da quadra atualizado" : sistema_.getUltimoErro();
+    } else if (comando == "EDITAR_QUADRA") {
+        double preco = 0;
+        if (n < 5 || !lerInteiro(c[1], id) || !lerDecimal(c[4], preco)) {
+            resultado = "Uso: EDITAR_QUADRA;idQuadra;nome;localizacao;precoHora"; return false;
+        }
+        ok = sistema_.editarQuadra(id, c[2], c[3], preco);
+        resultado = ok ? "Quadra editada" : sistema_.getUltimoErro();
+    } else if (comando == "EXCLUIR_QUADRA") {
+        if (n < 2 || !lerInteiro(c[1], id)) { resultado = "Uso: EXCLUIR_QUADRA;idQuadra"; return false; }
+        ok = sistema_.excluirQuadra(id);
+        resultado = ok ? "Quadra excluida" : sistema_.getUltimoErro();
+    } else if (comando == "AVALIAR_QUADRA") {
+        int cliente = 0, nota = 0;
+        if (n < 4 || !lerInteiro(c[1], cliente) || !lerInteiro(c[2], id) || !lerInteiro(c[3], nota)) {
+            resultado = "Uso: AVALIAR_QUADRA;idCliente;idQuadra;nota;comentario"; return false;
+        }
+        std::string comentario = (n >= 5) ? c[4] : "";
+        int avaliacao = sistema_.avaliarQuadra(cliente, id, nota, comentario);
+        ok = avaliacao >= 0;
+        resultado = ok ? "Avaliacao da quadra registrada (id=" + std::to_string(avaliacao) + ")" : sistema_.getUltimoErro();
+    } else if (comando == "DISPONIVEL") {
+        int hora = 0, duracao = 1;
+        if (n < 5 || !lerInteiro(c[1], id) || !lerInteiro(c[3], hora) ||
+            (n >= 5 && !lerInteiro(c[4], duracao))) {
+            resultado = "Uso: DISPONIVEL;idQuadra;data;hora;duracao"; return false;
+        }
+        const Quadra* q = sistema_.buscarQuadra(id);
+        if (q == nullptr) { resultado = "Quadra nao encontrada"; return false; }
+        const std::string dataISO = Data::paraISO(c[2]);
+        ok = !dataISO.empty() && sistema_.verificarDisponibilidade(*q, dataISO, hora, duracao);
+        resultado = ok ? "Horario disponivel" : "Horario indisponivel ou dados invalidos";
     } else if (comando == "ESTRATEGIA") {
         TipoEstrategia tipo = TipoEstrategia::Padrao;
         if (n < 3 || !lerInteiro(c[1], id) || !lerEstrategia(c[2], tipo)) {
@@ -227,7 +278,8 @@ bool ProcessadorLote::executarComando(const std::string& linha, std::string& res
             resultado = "Uso: RESERVA;idCliente;idQuadra;data;hora;duracao";
             return false;
         }
-        id = sistema_.criarReserva(cliente, quadra, c[3], hora, duracao);
+        const std::string dataISO = Data::paraISO(c[3]);
+        id = dataISO.empty() ? -1 : sistema_.criarReserva(cliente, quadra, dataISO, hora, duracao);
         ok = id >= 0;
         if (ok) {
             const Reserva* r = sistema_.buscarReserva(id);
@@ -271,7 +323,13 @@ bool ProcessadorLote::executarComando(const std::string& linha, std::string& res
             return false;
         }
         std::string motivo = (n >= 5) ? c[4] : "";
-        int manutencao = sistema_.registrarManutencao(id, c[2], c[3], motivo);
+        const std::string inicioISO = Data::paraISO(c[2]);
+        const std::string fimISO = Data::paraISO(c[3]);
+        if (inicioISO.empty() || fimISO.empty()) {
+            resultado = "Datas invalidas. Use DD/MM/AAAA.";
+            return false;
+        }
+        int manutencao = sistema_.registrarManutencao(id, inicioISO, fimISO, motivo);
         ok = manutencao >= 0;
         resultado = ok ? "Manutencao registrada (id=" + std::to_string(manutencao) + ")" : sistema_.getUltimoErro();
     } else if (comando == "ENCERRAR_MANUTENCAO") {
@@ -315,12 +373,33 @@ bool ProcessadorLote::processar(const std::string& arquivoEntrada, const std::st
             continue;
         }
         std::string resultado;
-        bool ok = executarComando(linha, resultado);
+        bool ok = false;
+        const bool linhaExcessiva = linha.size() > LimitesEntrada::LINHA_LOTE;
+        if (linhaExcessiva) {
+            resultado = "Linha excede o limite de " +
+                        std::to_string(LimitesEntrada::LINHA_LOTE) + " caracteres.";
+        } else {
+            try {
+                ok = executarComando(linha, resultado);
+            } catch (const ErroSistema& erro) {
+                resultado = erro.what();
+            } catch (const std::exception& erro) {
+                resultado = std::string("Falha inesperada ao executar comando: ") + erro.what();
+            } catch (...) {
+                resultado = "Falha inesperada de origem desconhecida ao executar comando.";
+            }
+        }
+
         qtdComandos_++;
         if (!ok) {
             qtdErros_++;
         }
-        saida += "[linha " + std::to_string(numeroLinha) + "] " + linha + "\n";
+        saida += "[linha " + std::to_string(numeroLinha) + "] ";
+        if (linhaExcessiva) {
+            saida += "[conteúdo omitido: linha excessivamente longa]\n";
+        } else {
+            saida += linha + "\n";
+        }
         saida += std::string(ok ? "    OK:   " : "    ERRO: ") + resultado + "\n";
     }
     entrada.close();
@@ -344,7 +423,12 @@ std::string ProcessadorLote::gerarRelatorio() const {
     r += "Comandos executados: " + std::to_string(qtdComandos_) + "\n";
     r += "Comandos com erro:   " + std::to_string(qtdErros_) + "\n";
     r += "Conflitos (horario ocupado ou quadra em manutencao): " + std::to_string(qtdConflitos_) + "\n";
-    r += "Data de hoje no sistema: " + sistema_.getDataHoje() + "\n";
+    r += "Data de hoje no sistema: " + Data::paraBR(sistema_.getDataHoje()) + "\n";
+    r += "Clientes cadastrados: " + std::to_string(sistema_.getQtdClientes()) + "\n";
+    r += "Espacos cadastrados: " + std::to_string(sistema_.getQtdQuadras()) + "\n";
+    r += "Reservas no historico: " + std::to_string(sistema_.getQtdReservas()) + "\n";
+    r += "Avaliacoes registradas: " + std::to_string(sistema_.getQtdAvaliacoes()) + "\n";
+    r += "Manutencoes registradas: " + std::to_string(sistema_.getQtdManutencoes()) + "\n";
 
     r += "\n--- Ocupacao por quadra ---\n";
     if (sistema_.getQtdQuadras() == 0) {
@@ -356,7 +440,7 @@ std::string ProcessadorLote::gerarRelatorio() const {
         double receita = 0;
         for (int j = 0; j < sistema_.getQtdReservas(); j++) {
             const Reserva* res = sistema_.getReserva(j);
-            if (res->getQuadra()->getId() != q->getId()) {
+            if (res->getQuadraId() != q->getId()) {
                 continue;
             }
             switch (res->getStatus()) {
