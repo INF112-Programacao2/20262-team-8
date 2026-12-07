@@ -4,6 +4,8 @@
 #include <stdexcept>
 #include <string>
 
+//varios casos de tratamento de exceção;
+
 class ErroSistema : public std::runtime_error {
 public:
     explicit ErroSistema(const std::string& mensagem) : std::runtime_error(mensagem) {}
