@@ -80,18 +80,6 @@ O sistema possui dois perfis de navegação:
 
 ---
 
-## 🧰 Tecnologias e ferramentas  
-
-<div align="center">
-
-| Tecnologia | Aplicação no projeto |
-|---|---|
-| [![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?style=flat-square&logo=cplusplus)](https://isocpp.org/) **C++17** | Linguagem de desenvolvimento |
-| [![SFML 3](https://img.shields.io/badge/SFML-3-75A843?style=flat-square)](https://www.sfml-dev.org/) **SFML 3** | Interface gráfica |
-| [![CMake](https://img.shields.io/badge/CMake-build-064F8C?style=flat-square&logo=cmake)](https://cmake.org/) **CMake** | Configuração e geração da compilação gráfica |
-| [![Make](https://img.shields.io/badge/GNU-Make-2D6A9F?style=flat-square&logo=gnu)](https://www.gnu.org/software/make/) **GNU Make** | Comandos padronizados de compilação e execução |
-| **Git** | Controle de versão |
-
 </div>
 
 ## 🧩 Arquitetura e diagrama de classes  
