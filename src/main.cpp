@@ -1,26 +1,16 @@
 #include <iostream>
 #include <string>
+#include <exception>
 #include "gui/app.hpp"
-#include "sistema/processadorLote.hpp"
 
-// Dois modos de operacao:
-//   ./reservas                          -> modo interativo (janela SFML)
-//   ./reservas --lote entrada saida     -> modo headless (sem janela)
-int main(int argc, char* argv[]) {
-    if (argc >= 2 && std::string(argv[1]) == "--lote") {
-        if (argc != 4) {
-            std::cerr << "Uso: " << argv[0] << " --lote arquivo_entrada arquivo_saida\n";
-            return 1;
-        }
-        SistemaGestao sistema;
-        ProcessadorLote lote(sistema);
-        if (!lote.processar(argv[2], argv[3])) {
-            std::cerr << lote.getErro() << "\n";
-            return 1;
-        }
-        std::cout << "Simulacao concluida: " << lote.getQtdComandos() << " comandos, "
-                  << lote.getQtdErros() << " com erro. Saida em " << argv[3] << "\n";
-        return 0;
+// Modo interativo (janela SFML). O modo headless (em lote) fica em main_lote.cpp
+// e e executado por "make run-lote".
+int main(int, char* argv[]) {
+    // Guarda a pasta do executavel para achar assets/fonte.ttf de qualquer lugar.
+    std::string caminhoExe = argv[0];
+    std::string::size_type barra = caminhoExe.find_last_of("/\\");
+    if (barra != std::string::npos) {
+        ui::pastaBase() = caminhoExe.substr(0, barra + 1);
     }
 
     bool temFonte = false;
@@ -29,7 +19,15 @@ int main(int argc, char* argv[]) {
         sf::err() << "Nenhuma fonte encontrada. Coloque um arquivo .ttf em assets/fonte.ttf\n";
         return 1;
     }
-    App app;
-    app.executar();
-    return 0;
+    try {
+        App app;
+        app.executar();
+        return 0;
+    } catch (const std::exception& erro) {
+        std::cerr << "Nao foi possivel iniciar a interface grafica: " << erro.what() << "\n";
+        return 1;
+    } catch (...) {
+        std::cerr << "Nao foi possivel iniciar a interface grafica: erro desconhecido.\n";
+        return 1;
+    }
 }
