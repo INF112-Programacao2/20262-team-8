@@ -1,33 +1,152 @@
-# Exemplo de entrada do modo headless. Um comando por linha, campos separados por ";".
-# Os ids sao gerados na ordem de criacao (1, 2, 3...) para cada tipo de objeto.
-HOJE;2026-12-01
-HORA;10
+# ================================================================
+# SIMULACAO COMPLETA - GERENCIADOR DE ESPACOS ESPORTIVOS DA UFV
+# ================================================================
+# O modo headless inicia automaticamente as cinco quadras padrao da UFV:
+# 1 Pista de Atletismo | 2 Dojo | 3 Piscina Olimpica
+# 4 Quadra de Futsal | 5 Quadra de Volei do DCE
+# Os comandos QUADRA abaixo demonstram o cadastro de espacos adicionais.
+# Campos separados por ponto e virgula. Datas no formato DD/MM/AAAA.
 
-CLIENTE;Ruan Gusmão;ruan@email.com
-CLIENTE;Fabin;fabin@email.com
-CLIENTE;Artur Castro;artur@email.com
+HOJE;01/12/2026
+HORA;8
 
-QUADRA;Arena Sol;Centro;80;COBERTA;FUTEBOL,HANDEBOL;MODERADA
-QUADRA;Quadra Lua;Bairro Alto;60;ILUMINADA;VOLEI,BASQUETE;FLEXIVEL
-QUADRA;Areia Beach;Orla;50;SIMPLES;BEACHTENNIS;RIGIDA
+# CLIENTES - e-mails formados pelo nome, sem espacos ou acentos.
+CLIENTE;Ruan Rodrigues;juanrodrigues@ufv.br
+CLIENTE;Arthur Castro;arthurcastro@ufv.br
+CLIENTE;Renan Gabriel;renangabriel@ufv.br
+CLIENTE;Rhyan Lelis;rhyanlelis@ufv.br
+CLIENTE;Fábio Ferreira;fabioferreira@ufv.br
 
+# CONSULTA DE DISPONIBILIDADE NAS QUADRAS PADRAO.
+DISPONIVEL;1;05/12/2026;8;2
+DISPONIVEL;2;05/12/2026;14;2
+DISPONIVEL;3;05/12/2026;9;1
+DISPONIVEL;4;05/12/2026;18;2
+DISPONIVEL;5;05/12/2026;16;1
+
+# PRIMEIRAS RESERVAS NAS CINCO QUADRAS JA CADASTRADAS.
+RESERVA;1;1;05/12/2026;8;2
+RESERVA;2;2;05/12/2026;14;2
+RESERVA;3;3;06/12/2026;9;1
+RESERVA;4;4;07/12/2026;18;2
+RESERVA;1;5;08/12/2026;16;1
+
+# PRECO, EDICAO E ESTRATEGIA EM QUADRA PADRAO.
+PRECO;1;25
 ESTRATEGIA;2;PICO
+ESTRATEGIA;3;MENSALISTA
+EDITAR_QUADRA;5;Quadra de Vôlei do DCE;Avenida P. H. Rolfs, Campus UFV, Viçosa-MG;45
 
-RESERVA;1;1;2026-12-05;18;2
-RESERVA;2;1;2026-12-05;19;1
-RESERVA;2;2;2026-12-06;19;2
-RESERVA;3;3;2026-12-07;9
-RESERVA;1;9;2026-12-08;10
-RESERVA;1;1;2026-11-01;10
+# CADASTRO DA ARENA OFFBEAT EM VICOSA-MG.
+# Modalidade: FUTEBOL.
+QUADRA;Arena Offbeat;Rua Antônio Lopes Lelis, 349, Viçosa-MG;35;SIMPLES;FUTEBOL;FLEXIVEL
+PRECO;6;40
+ESTRATEGIA;6;MENSALISTA
+DISPONIVEL;6;10/12/2026;10;2
+RESERVA;1;6;11/12/2026;9;1
 
-MANUTENCAO;3;2026-12-10;2026-12-12;Troca da areia
-RESERVA;3;3;2026-12-11;9
+# CADASTRO DA QUADRA POLIESPORTIVA EM CANAA-MG.
+# Modalidades: FUTSAL e VOLEI.
+QUADRA;Quadra Poliesportiva;Rua Coronel Soares, Canaã-MG;40;COBERTA;FUTSAL,VOLEI;MODERADA
+PRECO;7;45
+ESTRATEGIA;7;MENSALISTA
+DISPONIVEL;7;10/12/2026;14;2
 
-CANCELAR;3
+# MOVIMENTO ADICIONAL: CLIENTES DIFERENTES RESERVAM VARIAS QUADRAS.
+RESERVA;1;1;06/12/2026;8;2
+RESERVA;2;2;06/12/2026;10;2
+RESERVA;3;3;07/12/2026;9;1
+RESERVA;4;4;06/12/2026;14;2
+RESERVA;5;5;07/12/2026;16;2
+RESERVA;1;6;07/12/2026;10;1
+RESERVA;2;7;07/12/2026;14;2
+RESERVA;4;1;07/12/2026;13;2
+RESERVA;5;2;07/12/2026;17;1
+RESERVA;1;3;08/12/2026;9;2
+RESERVA;2;4;08/12/2026;14;2
+
+# MANUTENCAO: reserva futura do Arthur na piscina sera cancelada com reembolso integral.
+# O Arthur recebera um cupom de 10% pela reserva afetada pela manutencao.
+RESERVA;3;3;12/12/2026;10;2
+MANUTENCAO;3;12/12/2026;13/12/2026;Limpeza tecnica da piscina
+ENCERRAR_MANUTENCAO;1
+
+# RESERVAS DO RENAN QUE SERAO REGISTRADAS COMO FALTA.
+# Sao tres horarios diferentes no mesmo dia, sem conflito entre eles.
+RESERVA;3;4;05/12/2026;12;1
+RESERVA;3;4;05/12/2026;13;1
+RESERVA;3;4;05/12/2026;14;1
+RESERVA;4;4;05/12/2026;15;1
+
+# CANCELAMENTO COM APLICACAO DA POLITICA DA QUADRA.
+CANCELAR;5
+
+# AVANCA A DATA PARA PERMITIR CONCLUIR AS RESERVAS QUE JA ACONTECERAM.
+HOJE;09/12/2026
 HORA;20
-HOJE;2026-12-05
+
+# CONCLUSAO DAS RESERVAS: GERA RECEITA PARA AS QUADRAS UTILIZADAS.
 CONCLUIR;1
-AVALIAR;1;5;Quadra impecavel
-HOJE;2026-12-07
-FALTA;2
-COMANDO_INVALIDO;1
+AVALIAR;1;5;Excelente estrutura e organizacao
+CONCLUIR;2
+CONCLUIR;3
+CONCLUIR;4
+CONCLUIR;7
+CONCLUIR;8
+CONCLUIR;9
+CONCLUIR;10
+CONCLUIR;11
+CONCLUIR;12
+CONCLUIR;13
+CONCLUIR;14
+CONCLUIR;15
+CONCLUIR;16
+CONCLUIR;17
+
+# AVALIACOES DE RESERVAS CONCLUIDAS EM DIFERENTES QUADRAS.
+AVALIAR;2;5;Otimo espaco e boa organizacao
+AVALIAR;3;4;Boa estrutura e piscina bem cuidada
+AVALIAR;4;5;Quadra excelente para jogar
+AVALIAR;7;4;Pista bem conservada
+AVALIAR;8;5;Excelente horario e atendimento
+AVALIAR;10;4;Boa quadra para futsal
+AVALIAR;11;5;Muito bom espaco para volei
+AVALIAR;13;4;Quadra coberta e bem estruturada
+AVALIAR;14;5;Excelente experiencia esportiva
+AVALIAR;15;4;Boa estrutura e preco justo
+AVALIAR;16;5;Otima experiencia na piscina
+AVALIAR;17;4;Quadra confortavel e organizada
+
+# REGISTRO DAS TRES FALTAS DO RENAN E BLOQUEIO AUTOMATICO.
+# FALTA recebe o ID DA RESERVA, nao o ID do cliente.
+FALTA;19
+FALTA;20
+FALTA;21
+FALTA;22
+
+# NOVAS RESERVAS FUTURAS: ALGUMAS PERMANECEM CONFIRMADAS NO RELATORIO.
+RESERVA;1;1;15/12/2026;8;2
+RESERVA;2;2;15/12/2026;10;2
+RESERVA;4;4;15/12/2026;14;2
+RESERVA;5;5;15/12/2026;16;2
+RESERVA;1;3;14/12/2026;9;1
+
+# AVALIACOES NEGATIVAS NA ARENA OFFBEAT.
+AVALIAR_QUADRA;1;6;2;Iluminacao precisa de melhorias
+AVALIAR_QUADRA;4;6;1;Piso precisa de reparos
+AVALIAR_QUADRA;5;6;2;Estrutura precisa de manutencao
+
+# NOVA MANUTENCAO: reserva do Arthur sera cancelada e ele recebera cupom de 10%.
+RESERVA;2;3;16/12/2026;10;2
+MANUTENCAO;3;16/12/2026;17/12/2026;Revisao preventiva da piscina
+ENCERRAR_MANUTENCAO;2
+
+# EXCLUSAO DA ARENA OFFBEAT (ID 6).
+EXCLUIR_QUADRA;6
+
+ATIVAR;7
+
+# A QUADRA POLIESPORTIVA (ID 7) PERMANECE CADASTRADA, MAS INATIVA.
+# O RENAN PERMANECE BLOQUEADO COM TRES FALTAS. NAO DESBLOQUEAR.
+# O ARTHUR PERMANECE COM CUPOM DE 10% ATE SUA PROXIMA RESERVA.
+
