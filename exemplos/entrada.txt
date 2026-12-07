@@ -3,9 +3,9 @@
 HOJE;2026-12-01
 HORA;10
 
-CLIENTE;Ana Souza;ana@email.com
-CLIENTE;Bruno Lima;bruno@email.com
-CLIENTE;Carla Dias;carla@email.com
+CLIENTE;Ruan Gusmão;ruan@email.com
+CLIENTE;Fabin;fabin@email.com
+CLIENTE;Artur Castro;artur@email.com
 
 QUADRA;Arena Sol;Centro;80;COBERTA;FUTEBOL,HANDEBOL;MODERADA
 QUADRA;Quadra Lua;Bairro Alto;60;ILUMINADA;VOLEI,BASQUETE;FLEXIVEL
