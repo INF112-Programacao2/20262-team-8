@@ -4,6 +4,9 @@ a.out
 *.exe
 reservas
 build/
+build-cmake/
 .vscode/
 saida.txt
+SFML/
 SFML-windows/
+reservas-lote
