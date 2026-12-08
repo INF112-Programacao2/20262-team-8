@@ -41,7 +41,7 @@ build/%.o: src/%.cpp
 
 
 clean:
-	rm -rf build build-cmake reservas reservas.exe reservas-lote reservas-lote.exe
+	rm -rf build build-cmake reservas reservas.exe reservas-lote reservas-lote.exe saida.txt
 
 # Dependencias dos cabecalhos (geradas pelo -MMD): mexer num .hpp recompila o que usa ele.
 -include $(OBJ_DOMINIO:.o=.d) $(OBJ_HEADLESS:.o=.d)
