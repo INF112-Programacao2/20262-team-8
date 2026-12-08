@@ -11,11 +11,16 @@ HOJE;01/12/2026
 HORA;8
 
 # CLIENTES - e-mails formados pelo nome, sem espacos ou acentos.
+# TESTE DE ERRO: cadastro de cliente com nome vazio.
+CLIENTE;;teste1@ufv.br
+
 CLIENTE;Ruan Rodrigues;juanrodrigues@ufv.br
 CLIENTE;Arthur Castro;arthurcastro@ufv.br
 CLIENTE;Renan Gabriel;renangabriel@ufv.br
 CLIENTE;Rhyan Lelis;rhyanlelis@ufv.br
 CLIENTE;Fábio Ferreira;fabioferreira@ufv.br
+# TESTE DE ERRO: desbloqueio de cliente inexistente.
+DESBLOQUEAR;999
 
 # CONSULTA DE DISPONIBILIDADE NAS QUADRAS PADRAO.
 DISPONIVEL;1;05/12/2026;8;2
@@ -23,6 +28,8 @@ DISPONIVEL;2;05/12/2026;14;2
 DISPONIVEL;3;05/12/2026;9;1
 DISPONIVEL;4;05/12/2026;18;2
 DISPONIVEL;5;05/12/2026;16;1
+# TESTE DE ERRO: consulta de disponibilidade em quadra inexistente.
+DISPONIVEL;999;20/12/2026;8;1
 
 # PRIMEIRAS RESERVAS NAS CINCO QUADRAS JA CADASTRADAS.
 RESERVA;1;1;05/12/2026;8;2
@@ -36,14 +43,24 @@ PRECO;1;25
 ESTRATEGIA;2;PICO
 ESTRATEGIA;3;MENSALISTA
 EDITAR_QUADRA;5;Quadra de Vôlei do DCE;Avenida P. H. Rolfs, Campus UFV, Viçosa-MG;45
+# TESTE DE ERRO: alteracao de preco em quadra inexistente.
+PRECO;999;50
+
+# TESTE DE ERRO: estrategia em quadra inexistente.
+ESTRATEGIA;999;PICO
 
 # CADASTRO DA ARENA OFFBEAT EM VICOSA-MG.
 # Modalidade: FUTEBOL.
 QUADRA;Arena Offbeat;Rua Antônio Lopes Lelis, 349, Viçosa-MG;35;SIMPLES;FUTEBOL;FLEXIVEL
+# TESTE DE ERRO: cadastro de quadra com nome vazio.
+QUADRA;;Local de teste;30;SIMPLES;FUTEBOL;FLEXIVEL
+
 PRECO;6;40
 ESTRATEGIA;6;MENSALISTA
 DISPONIVEL;6;10/12/2026;10;2
 RESERVA;1;6;11/12/2026;9;1
+# TESTE DE ERRO: reserva para cliente inexistente.
+RESERVA;999;1;20/12/2026;8;1
 
 # CADASTRO DA QUADRA POLIESPORTIVA EM CANAA-MG.
 # Modalidades: FUTSAL e VOLEI.
@@ -69,6 +86,11 @@ RESERVA;2;4;08/12/2026;14;2
 # O Arthur recebera um cupom de 10% pela reserva afetada pela manutencao.
 RESERVA;3;3;12/12/2026;10;2
 MANUTENCAO;3;12/12/2026;13/12/2026;Limpeza tecnica da piscina
+# TESTE DE ERRO: manutencao em quadra inexistente.
+MANUTENCAO;999;20/12/2026;21/12/2026;Teste de erro
+
+# TESTE DE ERRO: data inicial com mes 14.
+MANUTENCAO;1;20/14/2026;21/12/2026;Data inicial invalida
 ENCERRAR_MANUTENCAO;1
 
 # RESERVAS DO RENAN QUE SERAO REGISTRADAS COMO FALTA.
@@ -80,6 +102,11 @@ RESERVA;4;4;05/12/2026;15;1
 
 # CANCELAMENTO COM APLICACAO DA POLITICA DA QUADRA.
 CANCELAR;5
+# TESTE DE ERRO: data atual com mes 13.
+HOJE;20/13/2026
+
+# TESTE DE ERRO: hora fora do intervalo permitido.
+HORA;25
 
 # AVANCA A DATA PARA PERMITIR CONCLUIR AS RESERVAS QUE JA ACONTECERAM.
 HOJE;09/12/2026
@@ -88,6 +115,8 @@ HORA;20
 # CONCLUSAO DAS RESERVAS: GERA RECEITA PARA AS QUADRAS UTILIZADAS.
 CONCLUIR;1
 AVALIAR;1;5;Excelente estrutura e organizacao
+# TESTE DE ERRO: avaliacao com nota acima do limite.
+AVALIAR_QUADRA;1;1;9;Nota propositalmente invalida
 CONCLUIR;2
 CONCLUIR;3
 CONCLUIR;4
@@ -135,6 +164,8 @@ RESERVA;1;3;14/12/2026;9;1
 AVALIAR_QUADRA;1;6;2;Iluminacao precisa de melhorias
 AVALIAR_QUADRA;4;6;1;Piso precisa de reparos
 AVALIAR_QUADRA;5;6;2;Estrutura precisa de manutencao
+# TESTE DE ERRO: comando desconhecido.
+COMANDO_INEXISTENTE;teste
 
 # NOVA MANUTENCAO: reserva do Arthur sera cancelada e ele recebera cupom de 10%.
 RESERVA;2;3;16/12/2026;10;2
@@ -149,4 +180,8 @@ ATIVAR;7
 # A QUADRA POLIESPORTIVA (ID 7) PERMANECE CADASTRADA, MAS INATIVA.
 # O RENAN PERMANECE BLOQUEADO COM TRES FALTAS. NAO DESBLOQUEAR.
 # O ARTHUR PERMANECE COM CUPOM DE 10% ATE SUA PROXIMA RESERVA.
+# ================================================================
 
+# ================================================================
+
+# ================================================================
