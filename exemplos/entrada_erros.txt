@@ -1,0 +1,210 @@
+# ================================================================
+# SIMULACAO COM ERROS - GERENCIADOR DE ESPACOS ESPORTIVOS DA UFV
+# ================================================================
+# Mesmo fluxo do exemplos/entrada.txt, mas com comandos INVALIDOS
+# intercalados para demonstrar o tratamento de excecoes no modo
+# headless. Cada linha marcada com "[ERRO ESPERADO]" deve aparecer
+# como ERRO no log, sem interromper o processamento das demais.
+# Campos separados por ponto e virgula. Datas no formato DD/MM/AAAA.
+
+# ---------------- DATA E HORA ----------------
+HOJE;32/13/2026
+HOJE;abc
+HOJE
+HOJE;01/12/2026
+HORA;25
+HORA;-3
+HORA;oito
+HORA;8
+
+# ---------------- COMANDO DESCONHECIDO ----------------
+VOAR;1;2;3
+RESERVAR;1;1;05/12/2026;8;2
+
+# ---------------- CLIENTES ----------------
+# [ERRO ESPERADO] nome vazio, e-mail invalido, campos faltando
+CLIENTE;;
+CLIENTE;;vazio@ufv.br
+CLIENTE;Fulano Sem Email;fulanosemarroba.ufv.br
+CLIENTE;Sem Email
+CLIENTE
+# Cadastros validos
+CLIENTE;Ruan Rodrigues;juanrodrigues@ufv.br
+CLIENTE;Arthur Castro;arthurcastro@ufv.br
+CLIENTE;Renan Gabriel;renangabriel@ufv.br
+CLIENTE;Rhyan Lelis;rhyanlelis@ufv.br
+CLIENTE;Fábio Ferreira;fabioferreira@ufv.br
+
+# ---------------- CONSULTA DE DISPONIBILIDADE ----------------
+# [ERRO ESPERADO] quadra inexistente, data impossivel, hora e duracao invalidas
+DISPONIVEL;99;05/12/2026;8;2
+DISPONIVEL;1;31/02/2026;8;2
+DISPONIVEL;1;05/12/2026;30;2
+DISPONIVEL;1;05/12/2026;8;0
+DISPONIVEL;1;05/12/2026;8;-4
+DISPONIVEL;1;05/12/2026
+DISPONIVEL;x;05/12/2026;8;2
+# Consultas validas
+DISPONIVEL;1;05/12/2026;8;2
+DISPONIVEL;2;05/12/2026;14;2
+DISPONIVEL;3;05/12/2026;9;1
+
+# ---------------- RESERVAS: CASOS INVALIDOS ----------------
+# [ERRO ESPERADO] cliente/quadra inexistente, data passada, duracao absurda
+RESERVA;999;1;05/12/2026;8;2
+RESERVA;1;999;05/12/2026;8;2
+RESERVA;1;1;30/11/2026;8;2
+RESERVA;1;1;05/12/2026;8;30
+RESERVA;1;1;05/12/2026;23;5
+RESERVA;1;1;05/12/2026;-1;2
+RESERVA;1;1;99/99/2026;8;2
+RESERVA;abc
+RESERVA;1;1
+
+# ---------------- RESERVAS VALIDAS ----------------
+RESERVA;1;1;05/12/2026;8;2
+RESERVA;2;2;05/12/2026;14;2
+RESERVA;3;3;06/12/2026;9;1
+RESERVA;4;4;07/12/2026;18;2
+RESERVA;1;5;08/12/2026;16;1
+
+# ---------------- CONFLITOS DE HORARIO ----------------
+# [ERRO ESPERADO] mesma quadra, horarios iguais ou sobrepostos
+RESERVA;2;1;05/12/2026;8;2
+RESERVA;3;1;05/12/2026;9;1
+RESERVA;4;2;05/12/2026;15;2
+RESERVA;5;1;05/12/2026;7;2
+DISPONIVEL;1;05/12/2026;8;2
+
+# ---------------- PRECO E ESTRATEGIA ----------------
+# [ERRO ESPERADO] preco invalido, quadra inexistente, estrategia inexistente
+PRECO;1;-10
+PRECO;1;0
+PRECO;1;barato
+PRECO;99;25
+PRECO;1
+ESTRATEGIA;2;SUPERPICO
+ESTRATEGIA;99;PICO
+ESTRATEGIA;2
+# Validos
+PRECO;1;25
+ESTRATEGIA;2;PICO
+ESTRATEGIA;3;MENSALISTA
+EDITAR_QUADRA;5;Quadra de Vôlei do DCE;Avenida P. H. Rolfs, Campus UFV, Viçosa-MG;45
+# [ERRO ESPERADO] edicao invalida
+EDITAR_QUADRA;99;Nome;Local;30
+EDITAR_QUADRA;5;;Local;30
+EDITAR_QUADRA;5;Nome;Local;-1
+EDITAR_QUADRA;5
+
+# ---------------- CADASTRO DE QUADRAS ----------------
+# [ERRO ESPERADO] preco, categoria, modalidade, politica e nome invalidos
+QUADRA;;Rua A;35;SIMPLES;FUTEBOL;FLEXIVEL
+QUADRA;Arena Ruim;Rua B;-5;SIMPLES;FUTEBOL;FLEXIVEL
+QUADRA;Arena Ruim;Rua B;0;SIMPLES;FUTEBOL;FLEXIVEL
+QUADRA;Arena Ruim;Rua B;35;GIGANTE;FUTEBOL;FLEXIVEL
+QUADRA;Arena Ruim;Rua B;35;SIMPLES;XADREZ;FLEXIVEL
+QUADRA;Arena Ruim;Rua B;35;SIMPLES;FUTEBOL;LIBERAL
+QUADRA;Arena Ruim;Rua B
+# Cadastros validos
+QUADRA;Arena Offbeat;Rua Antônio Lopes Lelis, 349, Viçosa-MG;35;SIMPLES;FUTEBOL;FLEXIVEL
+PRECO;6;40
+ESTRATEGIA;6;MENSALISTA
+QUADRA;Quadra Poliesportiva;Rua Coronel Soares, Canaã-MG;40;COBERTA;FUTSAL,VOLEI;MODERADA
+PRECO;7;45
+ESTRATEGIA;7;MENSALISTA
+RESERVA;1;6;11/12/2026;9;1
+RESERVA;2;7;07/12/2026;14;2
+
+# ---------------- CANCELAMENTO ----------------
+# [ERRO ESPERADO] reserva inexistente, id invalido, cancelamento duplo
+CANCELAR;999
+CANCELAR;abc
+CANCELAR
+CANCELAR;5
+CANCELAR;5
+
+# ---------------- AVANCA A DATA ----------------
+HOJE;09/12/2026
+HORA;20
+
+# ---------------- CONCLUSAO DE RESERVAS ----------------
+# [ERRO ESPERADO] reserva inexistente, ja cancelada, conclusao duplicada
+CONCLUIR;999
+CONCLUIR;5
+CONCLUIR;1
+CONCLUIR;1
+CONCLUIR;2
+CONCLUIR;3
+CONCLUIR;4
+
+# ---------------- AVALIACOES ----------------
+# [ERRO ESPERADO] nota fora do intervalo, reserva inexistente,
+# reserva nao concluida e avaliacao duplicada
+AVALIAR;1;0;Nota zero nao existe
+AVALIAR;1;6;Nota seis nao existe
+AVALIAR;1;abc;Nota nao numerica
+AVALIAR;999;5;Reserva inexistente
+AVALIAR;5;3;Reserva cancelada nao pode ser avaliada
+AVALIAR;1;5;Excelente estrutura e organizacao
+AVALIAR;1;4;Avaliacao duplicada
+AVALIAR;2;5;Otimo espaco e boa organizacao
+AVALIAR;3;4;Boa estrutura e piscina bem cuidada
+AVALIAR;4;5;Quadra excelente para jogar
+# Avaliacao de quadra: cliente/quadra/nota invalidos
+AVALIAR_QUADRA;999;6;2;Cliente inexistente
+AVALIAR_QUADRA;1;999;2;Quadra inexistente
+AVALIAR_QUADRA;1;6;9;Nota invalida
+AVALIAR_QUADRA;1;6
+
+# ---------------- FALTAS E BLOQUEIO ----------------
+# Reservas do Renan (id 3) que serao registradas como falta
+RESERVA;3;4;10/12/2026;12;1
+RESERVA;3;4;10/12/2026;13;1
+RESERVA;3;4;10/12/2026;14;1
+RESERVA;4;4;10/12/2026;15;1
+HOJE;11/12/2026
+# [ERRO ESPERADO] FALTA recebe o ID DA RESERVA; id inexistente e reserva ja concluida
+FALTA;999
+FALTA;abc
+FALTA;1
+# Faltas validas: o Renan deve ser bloqueado na terceira
+FALTA;8
+FALTA;9
+FALTA;10
+FALTA;11
+# [ERRO ESPERADO] cliente bloqueado tentando reservar
+RESERVA;3;1;15/12/2026;8;2
+# [ERRO ESPERADO] desbloqueio invalido
+DESBLOQUEAR;999
+DESBLOQUEAR;abc
+DESBLOQUEAR
+
+# ---------------- MANUTENCAO ----------------
+# [ERRO ESPERADO] quadra inexistente, datas invertidas, data invalida
+MANUTENCAO;99;16/12/2026;17/12/2026;Quadra inexistente
+MANUTENCAO;3;17/12/2026;16/12/2026;Datas invertidas
+MANUTENCAO;3;32/12/2026;33/12/2026;Datas impossiveis
+MANUTENCAO;3;16/12/2026
+ENCERRAR_MANUTENCAO;999
+# Fluxo valido: reserva futura e cancelada pela manutencao
+RESERVA;2;3;16/12/2026;10;2
+MANUTENCAO;3;16/12/2026;17/12/2026;Revisao preventiva da piscina
+# [ERRO ESPERADO] reserva em quadra em manutencao
+RESERVA;5;3;16/12/2026;14;1
+ENCERRAR_MANUTENCAO;1
+ENCERRAR_MANUTENCAO;1
+
+# ---------------- ATIVAR / EXCLUIR QUADRA ----------------
+# [ERRO ESPERADO] quadras inexistentes
+ATIVAR;99
+ATIVAR;abc
+EXCLUIR_QUADRA;99
+EXCLUIR_QUADRA;abc
+EXCLUIR_QUADRA
+# Validos
+EXCLUIR_QUADRA;6
+ATIVAR;7
+# [ERRO ESPERADO] reserva em quadra desativada e em quadra excluida
+RESERVA;1;7;20/12/2026;10;1
+RESERVA;1;6;20/12/2026;10;1
