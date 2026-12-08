@@ -20,7 +20,7 @@ OBJ_HEADLESS = build/main_lote.o
 
 # O programa completo (com janela) e montado pelo CMake, que acha ou baixa o SFML 3.
 reservas:
-	cmake -S . -B build-cmake -DBUILD_GUI=ON -DBUILD_HEADLESS=OFF $(if $(GERADOR),-G "$(GERADOR)")
+	cmake -S . -B build-cmake -DBUILD_GUI=ON -DBUILD_HEADLESS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 $(if $(GERADOR),-G "$(GERADOR)")
 	cmake --build build-cmake -j4
 
 run: reservas
