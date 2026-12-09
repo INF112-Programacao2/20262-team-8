@@ -59,7 +59,7 @@ private:
     ServicoReservas(const ServicoReservas&);
     ServicoReservas& operator=(const ServicoReservas&);
 
-    // A reserva ja comecou? (dia anterior a hoje, ou hoje com a hora de inicio ja passada)
+    // A reserva ja comecou? (dia anterior a data atual, ou mesma data com hora de inicio passada)
     bool jaComecou(const Reserva& reserva) const;
     std::string motivoNaoComecou(const Reserva& reserva) const;
 

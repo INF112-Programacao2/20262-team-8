@@ -108,7 +108,7 @@ App::App()
       clienteAtualId_(-1),
       modalidadeSelecionada_(-1),
 
-      // Barra lateral: um botão para cada tela e o campo "data de hoje"
+      // Barra lateral: um botão para cada tela e o campo da data atual
       menu_{Button(Box{15, 110, 180, 40}, "Espaços esportivos", cor::painel, cor::borda),
             Button(Box{15, 156, 180, 40}, "Cadastrar espaço", cor::painel, cor::borda),
             Button(Box{15, 202, 180, 40}, "Reservas", cor::painel, cor::borda),
@@ -126,7 +126,7 @@ App::App()
           Button(Box{510, 280, 260, 132}, "", cor::painel, cor::selecao),
           Button(Box{790, 280, 260, 132}, "", cor::painel, cor::selecao),
           Button(Box{510, 435, 260, 132}, "", cor::painel, cor::selecao)},
-      hojeCampo_({15, 465, 180, 34}, "DD/MM/AAAA", TextField::Filtro::Data, 10),
+      dataCampo_({15, 465, 180, 34}, "DD/MM/AAAA", TextField::Filtro::Data, 10),
       horaCampo_({15, 529, 80, 34}, "hh", TextField::Filtro::Inteiro, 2),
 
       // Tela de clientes
@@ -217,7 +217,7 @@ App::App()
     // Usa os mesmos cinco espacos padrao compartilhados com o modo headless.
     sistema_.cadastrarEspacosUFV();
     qEstrategias_[0].marcado = true;  // estratégia de preço "Padrão"
-    hojeCampo_.definir(dataIsoParaBr(sistema_.getDataHoje()));
+    dataCampo_.definir(dataIsoParaBr(sistema_.getDataAtual()));
     horaCampo_.definir(std::to_string(sistema_.getHoraAgora()));
     atualizarListas();
     carregarCamposQuadraSelecionada();
@@ -549,28 +549,29 @@ void App::sincronizarRelogioSimulado() {
     if (perfil_ != PerfilAcesso::Gestor) return;
 
     const std::string dataComputador = Relogio::dataAtualDoComputador();
-    const std::string textoData = hojeCampo_.valor();
-    const std::string hoje = dataBrParaIso(textoData);
-    if (textoData.empty() && !hojeCampo_.focado()) {
-        hojeCampo_.definir(dataIsoParaBr(dataComputador));
+    const std::string textoData = dataCampo_.valor();
+    const std::string dataAtual = dataBrParaIso(textoData);
+    if (textoData.empty() && !dataCampo_.focado()) {
+        dataCampo_.definir(dataIsoParaBr(dataComputador));
         mensagem("A data não pode ficar vazia. O campo foi redefinido para a data do computador.",
                  false);
-    } else if (textoData.size() == 10 && !SistemaGestao::dataValida(hoje)) {
-        hojeCampo_.definir(dataIsoParaBr(dataComputador));
-        hojeCampo_.focar(false);
+    } else if (textoData.size() == 10 && !SistemaGestao::dataValida(dataAtual)) {
+        dataCampo_.definir(dataIsoParaBr(dataComputador));
+        dataCampo_.focar(false);
         mensagem("Data inválida. O campo foi redefinido para a data do computador.", false);
-    } else if (SistemaGestao::dataValida(hoje) && hoje != sistema_.getDataHoje()) {
-        if (hoje < sistema_.getDataHoje()) {
-            if (hoje != dataComputador) {
-                hojeCampo_.definir(dataIsoParaBr(dataComputador));
-                hojeCampo_.focar(false);
+    } else if (SistemaGestao::dataValida(dataAtual) &&
+               dataAtual != sistema_.getDataAtual()) {
+        if (dataAtual < sistema_.getDataAtual()) {
+            if (dataAtual != dataComputador) {
+                dataCampo_.definir(dataIsoParaBr(dataComputador));
+                dataCampo_.focar(false);
                 mensagem("Não é possível alterar a data para antes da data atual.", false);
             }
-        } else if (sistema_.definirDataHoje(hoje)) {
+        } else if (sistema_.definirDataAtual(dataAtual)) {
             atualizarListas();
         } else {
-            hojeCampo_.definir(dataIsoParaBr(dataComputador));
-            hojeCampo_.focar(false);
+            dataCampo_.definir(dataIsoParaBr(dataComputador));
+            dataCampo_.focar(false);
             mensagem(sistema_.getUltimoErro(), false);
         }
     }
@@ -592,15 +593,15 @@ void App::sincronizarRelogioSimulado() {
 void App::tratarEvento(const sf::Event& e) {
     TextField* campos[6] = {};
     if (perfil_ == PerfilAcesso::Gestor) {
-        if (hojeCampo_.tratar(e) && hojeCampo_.valor().empty()) {
-            hojeCampo_.focar(false);
+        if (dataCampo_.tratar(e) && dataCampo_.valor().empty()) {
+            dataCampo_.focar(false);
         }
         if (horaCampo_.tratar(e) && horaCampo_.valor().empty()) {
             horaCampo_.focar(false);
         }
         if (const auto* tecla = e.getIf<sf::Event::KeyPressed>();
             tecla != nullptr && tecla->code == sf::Keyboard::Key::Tab) {
-            if (hojeCampo_.focado()) hojeCampo_.focar(false);
+            if (dataCampo_.focado()) dataCampo_.focar(false);
             if (horaCampo_.focado()) horaCampo_.focar(false);
         }
         sincronizarRelogioSimulado();

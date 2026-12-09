@@ -40,10 +40,10 @@ public:
     // Cadastra os cinco espacos padrao da UFV (usado pela GUI e pelo modo headless).
     void cadastrarEspacosUFV();
 
-    // ----- Data e hora de "agora" (o sistema nao le o relogio do computador) -----
-    // A hora decide se uma reserva de hoje ja comecou (para concluir ou registrar falta).
-    bool definirDataHoje(const std::string& data);
-    std::string getDataHoje() const;
+    // ----- Data e hora atuais -----
+    // A data inicial vem do computador e pode avancar, mas nao retroceder.
+    bool definirDataAtual(const std::string& data);
+    std::string getDataAtual() const;
     bool definirHoraAgora(int hora);  // 0 a 23
     int getHoraAgora() const;
 

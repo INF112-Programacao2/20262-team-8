@@ -87,7 +87,7 @@ private:
     ui::Button menu_[7];
     ui::Button inicioCliente_, inicioGestor_;
     ui::Button modalidadeBotoes_[7];
-    ui::TextField hojeCampo_, horaCampo_;
+    ui::TextField dataCampo_, horaCampo_;
 
     // Clientes
     ui::TextField cNome_, cEmail_;

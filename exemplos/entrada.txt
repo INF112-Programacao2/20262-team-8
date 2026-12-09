@@ -2,7 +2,7 @@
 # ================================================================
 # SIMULACAO DINAMICA - GERENCIADOR DE ESPACOS ESPORTIVOS
 # Periodo: 01/12/2026 a 14/12/2026
-# DATA e HORA atualizam o relogio da simulacao durante a execucao.
+# Os comandos DATA e HORA atualizam o relogio da simulacao durante a execucao.
 # Erros intencionais aparecem no meio da rotina para testar recuperacao.
 # Apagar um linha ou comando gera um erro intencional que modifica--
 # o relatorio final conforme a mudanca

@@ -174,8 +174,8 @@ bool ProcessadorLote::executarComando(const std::string& linha, std::string& res
     if (comando == "DATA") {
         if (n < 2) { resultado = "Uso: DATA;DD/MM/AAAA"; return false; }
         const std::string dataISO = Data::paraISO(c[1]);
-        ok = !dataISO.empty() && sistema_.definirDataHoje(dataISO);
-        resultado = ok ? "Data de hoje: " + Data::paraBR(dataISO) :
+        ok = !dataISO.empty() && sistema_.definirDataAtual(dataISO);
+        resultado = ok ? "Data atual: " + Data::paraBR(dataISO) :
                  (dataISO.empty() ? "Data invalida. Use DD/MM/AAAA." : sistema_.getUltimoErro());
     } else if (comando == "HORA") {
         int hora = 0;
@@ -632,7 +632,7 @@ std::string ProcessadorLote::gerarRelatorio() const {
     r += "Comandos executados: " + std::to_string(qtdComandos_) + "\n";
     r += "Comandos com erro:   " + std::to_string(qtdErros_) + "\n";
     r += "Conflitos (horario ocupado ou quadra em manutencao): " + std::to_string(qtdConflitos_) + "\n";
-    r += "Data de hoje no sistema: " + Data::paraBR(sistema_.getDataHoje()) + "\n";
+    r += "Data atual no sistema: " + Data::paraBR(sistema_.getDataAtual()) + "\n";
     r += "Clientes cadastrados: " + std::to_string(sistema_.getQtdClientes()) + "\n";
     r += "Espacos cadastrados: " + std::to_string(sistema_.getQtdQuadras()) + "\n";
     r += "Reservas no historico: " + std::to_string(sistema_.getQtdReservas()) + "\n";

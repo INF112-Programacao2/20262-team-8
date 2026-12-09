@@ -25,7 +25,7 @@ void ServicoReservas::definirConsultaManutencao(const ConsultaManutencao* consul
     manutencao_ = consulta;
 }
 
-// Uma reserva so "aconteceu" se o dia dela ja chegou e, sendo hoje, se a hora de inicio
+// Uma reserva so "aconteceu" se a data dela ja chegou e, sendo a data atual, se a hora de inicio
 // ja passou. So nesse caso da para concluir ou registrar falta.
 bool ServicoReservas::jaComecou(const Reserva& reserva) const {
     if (reserva.getDataReserva() != relogio_.getData()) {
@@ -36,7 +36,8 @@ bool ServicoReservas::jaComecou(const Reserva& reserva) const {
 
 std::string ServicoReservas::motivoNaoComecou(const Reserva& reserva) const {
     if (reserva.getDataReserva() > relogio_.getData()) {
-        return "Essa reserva ainda não aconteceu (hoje é " + dataIsoParaBrMensagem(relogio_.getData()) + ").";
+        return "Essa reserva ainda não aconteceu (data atual: " +
+               dataIsoParaBrMensagem(relogio_.getData()) + ").";
     }
     return "Essa reserva só começa às " + std::to_string(reserva.getHorarioInicio()) +
            "h (agora são " + std::to_string(relogio_.getHora()) + "h).";
@@ -73,7 +74,8 @@ int ServicoReservas::criar(int clienteId, int quadraId, const std::string& data,
         throw ErroValidacao("Duração inválida para o horário informado.");
     }
     if (data < relogio_.getData()) {
-        throw ErroEstadoInvalido("Essa data já passou (hoje é " + dataIsoParaBrMensagem(relogio_.getData()) + ").");
+        throw ErroEstadoInvalido("Essa data já passou (data atual: " +
+                                 dataIsoParaBrMensagem(relogio_.getData()) + ").");
     }
     // No próprio dia, também não pode reservar um horário que já começou ou passou.
     if (data == relogio_.getData() && horarioInicio <= relogio_.getHora()) {

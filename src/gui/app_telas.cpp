@@ -289,8 +289,8 @@ void App::desenharLateral() {
     // Só o gestor enxerga/edita a data e a hora "atuais" do sistema
     // (usadas para concluir reservas, registrar faltas etc.).
     if (perfil_ == PerfilAcesso::Gestor) {
-        texto(janela_, "Data de hoje", 14, 17, 442, cor::textoFraco);
-        hojeCampo_.desenhar(janela_, relogio_);
+        texto(janela_, "Data", 14, 17, 442, cor::textoFraco);
+        dataCampo_.desenhar(janela_, relogio_);
         texto(janela_, "Hora de agora (0 a 23)", 14, 17, 506, cor::textoFraco);
         horaCampo_.desenhar(janela_, relogio_);
     }

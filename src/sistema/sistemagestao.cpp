@@ -37,11 +37,11 @@ void SistemaGestao::cadastrarEspacosUFV() {
                     volei, 1, TipoPolitica::Flexivel);
 }
 
-// ===================================================== data de hoje ====
-bool SistemaGestao::definirDataHoje(const std::string& data) {
+// ===================================================== data atual ====
+bool SistemaGestao::definirDataAtual(const std::string& data) {
     return executarOperacao<bool>([&]() {
         if (!Data::valida(data)) {
-            throw ErroValidacao("Data de hoje inválida. Use o formato DD/MM/AAAA.");
+            throw ErroValidacao("Data inválida. Use o formato DD/MM/AAAA.");
         }
         if (data < relogio_.getData()) {
             throw ErroValidacao("Não é possível alterar a data para antes da data atual.");
@@ -53,7 +53,7 @@ bool SistemaGestao::definirDataHoje(const std::string& data) {
     }, false);
 }
 
-std::string SistemaGestao::getDataHoje() const {
+std::string SistemaGestao::getDataAtual() const {
     return relogio_.getData();
 }
 // ===================================================== hora de agora ====
