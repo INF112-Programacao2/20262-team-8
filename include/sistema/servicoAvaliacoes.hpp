@@ -22,7 +22,7 @@ public:
     ServicoAvaliacoes(Mensagens& mensagens, ServicoReservas& reservas,
                       ServicoClientes& clientes, ServicoQuadras& quadras);
 
-    // Devolve o id da avaliacao, ou -1 se der erro.
+    // Devolve o id da avaliacao; lanca ErroSistema (ou derivada) se der erro.
     int avaliar(int reservaId, int nota, const std::string& comentario);
     int avaliarQuadra(int clienteId, int quadraId, int nota, const std::string& comentario);
     double mediaDaQuadra(int quadraId) const;  // 0 se nao houver avaliacoes
@@ -36,6 +36,13 @@ public:
 private:
     ServicoAvaliacoes(const ServicoAvaliacoes&);
     ServicoAvaliacoes& operator=(const ServicoAvaliacoes&);
+
+    // O cliente ja avaliou esta quadra? (regra unica: uma avaliacao por cliente e quadra,
+    // vale tanto para avaliar(reserva) quanto para avaliarQuadra)
+    bool clienteJaAvaliouQuadra(int clienteId, int quadraId) const;
+    // Efeitos de uma reclamacao (nota baixa): conta na quadra, cupom e possivel revisao.
+    // 'aoGestor' escolhe o texto do aviso (visao do gestor ou do proprio cliente).
+    void aplicarReclamacao(Cliente& cliente, Quadra& quadra, bool aoGestor);
 
     Mensagens& mensagens_;
     ServicoReservas& reservas_;
