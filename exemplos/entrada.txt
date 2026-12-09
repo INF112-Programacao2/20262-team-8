@@ -1,190 +1,200 @@
+
 # ================================================================
-# SIMULACAO COMPLETA - GERENCIADOR DE ESPACOS ESPORTIVOS DA UFV
+# SIMULACAO DINAMICA - GERENCIADOR DE ESPACOS ESPORTIVOS
+# Periodo: 01/12/2026 a 14/12/2026
+# DATA e HORA atualizam o relogio da simulacao durante a execucao.
+# Erros intencionais aparecem no meio da rotina para testar recuperacao.
+# Apagar um linha ou comando gera um erro intencional que modifica--
+# o relatorio final conforme a mudanca
 # ================================================================
-# O modo headless inicia automaticamente as cinco quadras padrao da UFV:
-# 1 Pista de Atletismo | 2 Dojo | 3 Piscina Olimpica
-# 4 Quadra de Futsal | 5 Quadra de Volei do DCE
-# Os comandos QUADRA abaixo demonstram o cadastro de espacos adicionais.
-# Campos separados por ponto e virgula. Datas no formato DD/MM/AAAA.
 
-HOJE;01/12/2026
-HORA;8
+DATA;01/12/2026
+HORA;7
 
-# CLIENTES - e-mails formados pelo nome, sem espacos ou acentos.
-# TESTE DE ERRO: cadastro de cliente com nome vazio.
-CLIENTE;;teste1@ufv.br
+# CADASTRO DOS  INTEGRANTES DO GRUPO
 
-CLIENTE;Ruan Rodrigues;juanrodrigues@ufv.br
+CLIENTE;Rhyan Lelis;rhyanlelis@ufv.br
+CLIENTE;Ruan Rodrigues;ruanrodrigues@ufv.br
 CLIENTE;Arthur Castro;arthurcastro@ufv.br
 CLIENTE;Renan Gabriel;renangabriel@ufv.br
-CLIENTE;Rhyan Lelis;rhyanlelis@ufv.br
+
+# PRIMEIRAS RESERVAS.
+RESERVA;1;1;02/12/2026;8;2
+RESERVA;2;2;02/12/2026;10;1
+RESERVA;3;3;03/12/2026;9;1
+RESERVA;4;4;03/12/2026;18;2
+
+# TESTE DE CONFLITO: mesmo horario e mesma quadra da primeira reserva.
+RESERVA;2;1;02/12/2026;8;2
+
+# CADASTRO DE UMA QUADRA ADICIONAL.
+QUADRA;Arena Central;Rua das Palmeiras, 120, Vicosa-MG;55;ILUMINADA;FUTEBOL;MODERADA
+
 CLIENTE;Fábio Ferreira;fabioferreira@ufv.br
-# TESTE DE ERRO: desbloqueio de cliente inexistente.
-DESBLOQUEAR;999
+RESERVA;5;6;04/12/2026;9;2
+ESTRATEGIA;6;PICO
+PRECO;6;60
 
-# CONSULTA DE DISPONIBILIDADE NAS QUADRAS PADRAO.
-DISPONIVEL;1;05/12/2026;8;2
-DISPONIVEL;2;05/12/2026;14;2
-DISPONIVEL;3;05/12/2026;9;1
-DISPONIVEL;4;05/12/2026;18;2
-DISPONIVEL;5;05/12/2026;16;1
-# TESTE DE ERRO: consulta de disponibilidade em quadra inexistente.
-DISPONIVEL;999;20/12/2026;8;1
-
-# PRIMEIRAS RESERVAS NAS CINCO QUADRAS JA CADASTRADAS.
-RESERVA;1;1;05/12/2026;8;2
-RESERVA;2;2;05/12/2026;14;2
-RESERVA;3;3;06/12/2026;9;1
-RESERVA;4;4;07/12/2026;18;2
-RESERVA;1;5;08/12/2026;16;1
-
-# PRECO, EDICAO E ESTRATEGIA EM QUADRA PADRAO.
-PRECO;1;25
-ESTRATEGIA;2;PICO
-ESTRATEGIA;3;MENSALISTA
-EDITAR_QUADRA;5;Quadra de Vôlei do DCE;Avenida P. H. Rolfs, Campus UFV, Viçosa-MG;45
-# TESTE DE ERRO: alteracao de preco em quadra inexistente.
-PRECO;999;50
-
-# TESTE DE ERRO: estrategia em quadra inexistente.
-ESTRATEGIA;999;PICO
-
-# CADASTRO DA ARENA OFFBEAT EM VICOSA-MG.
-# Modalidade: FUTEBOL.
-QUADRA;Arena Offbeat;Rua Antônio Lopes Lelis, 349, Viçosa-MG;35;SIMPLES;FUTEBOL;FLEXIVEL
-# TESTE DE ERRO: cadastro de quadra com nome vazio.
-QUADRA;;Local de teste;30;SIMPLES;FUTEBOL;FLEXIVEL
-
-PRECO;6;40
-ESTRATEGIA;6;MENSALISTA
-DISPONIVEL;6;10/12/2026;10;2
-RESERVA;1;6;11/12/2026;9;1
-# TESTE DE ERRO: reserva para cliente inexistente.
-RESERVA;999;1;20/12/2026;8;1
-
-# CADASTRO DA QUADRA POLIESPORTIVA EM CANAA-MG.
-# Modalidades: FUTSAL e VOLEI.
-QUADRA;Quadra Poliesportiva;Rua Coronel Soares, Canaã-MG;40;COBERTA;FUTSAL,VOLEI;MODERADA
-PRECO;7;45
-ESTRATEGIA;7;MENSALISTA
-DISPONIVEL;7;10/12/2026;14;2
-
-# MOVIMENTO ADICIONAL: CLIENTES DIFERENTES RESERVAM VARIAS QUADRAS.
-RESERVA;1;1;06/12/2026;8;2
-RESERVA;2;2;06/12/2026;10;2
-RESERVA;3;3;07/12/2026;9;1
-RESERVA;4;4;06/12/2026;14;2
-RESERVA;5;5;07/12/2026;16;2
-RESERVA;1;6;07/12/2026;10;1
-RESERVA;2;7;07/12/2026;14;2
-RESERVA;4;1;07/12/2026;13;2
-RESERVA;5;2;07/12/2026;17;1
-RESERVA;1;3;08/12/2026;9;2
-RESERVA;2;4;08/12/2026;14;2
-
-# MANUTENCAO: reserva futura do Arthur na piscina sera cancelada com reembolso integral.
-# O Arthur recebera um cupom de 10% pela reserva afetada pela manutencao.
-RESERVA;3;3;12/12/2026;10;2
-MANUTENCAO;3;12/12/2026;13/12/2026;Limpeza tecnica da piscina
-# TESTE DE ERRO: manutencao em quadra inexistente.
-MANUTENCAO;999;20/12/2026;21/12/2026;Teste de erro
-
-# TESTE DE ERRO: data inicial com mes 14.
-MANUTENCAO;1;20/14/2026;21/12/2026;Data inicial invalida
-ENCERRAR_MANUTENCAO;1
-
-# RESERVAS DO RENAN QUE SERAO REGISTRADAS COMO FALTA.
-# Sao tres horarios diferentes no mesmo dia, sem conflito entre eles.
-RESERVA;3;4;05/12/2026;12;1
-RESERVA;3;4;05/12/2026;13;1
-RESERVA;3;4;05/12/2026;14;1
-RESERVA;4;4;05/12/2026;15;1
-
-# CANCELAMENTO COM APLICACAO DA POLITICA DA QUADRA.
-CANCELAR;5
-# TESTE DE ERRO: data atual com mes 13.
-HOJE;20/13/2026
-
-# TESTE DE ERRO: hora fora do intervalo permitido.
+# TESTE DE ERRO: horario atual invalido.
 HORA;25
+RESERVA;1;1;04/12/2026;10;1
 
-# AVANCA A DATA PARA PERMITIR CONCLUIR AS RESERVAS QUE JA ACONTECERAM.
-HOJE;09/12/2026
+# CADASTRO DO PROFESSOR.
+CLIENTE;Júlio Reis;julioreis@ufv.br
+
+# RECUPERACAO DO HORARIO.
+HORA;12
+RESERVA;6;6;05/12/2026;14;1
+
+# TESTE DE DATA VAZIA.
+DATA;
+RESERVA;2;2;06/12/2026;10;1
+CANCELAR;2
+
+# CADASTRO DE JOGADORES FAMOSOS.
+CLIENTE;Ronaldo Fenômeno;ronaldo@ufv.br
+ESTRATEGIA;1;MENSALISTA
+
+# RECUPERACAO DA DATA E CONCLUSAO DE RESERVAS.
+DATA;02/12/2026
 HORA;20
-
-# CONCLUSAO DAS RESERVAS: GERA RECEITA PARA AS QUADRAS UTILIZADAS.
 CONCLUIR;1
-AVALIAR;1;5;Excelente estrutura e organizacao
-# TESTE DE ERRO: avaliacao com nota acima do limite.
-AVALIAR_QUADRA;1;1;9;Nota propositalmente invalida
 CONCLUIR;2
-CONCLUIR;3
+AVALIAR;1;5;Atendimento excelente no primeiro dia.
+CANCELAR;3
+
+DATA;03/12/2026
+HORA;21
 CONCLUIR;4
+RESERVA;3;3;06/12/2026;9;1
+RESERVA;4;4;06/12/2026;18;2
+RESERVA;1;6;07/12/2026;10;2
+DISPONIVEL;6;07/12/2026;10;2
+
+# TESTE DE COMANDO ESCRITO INCORRETAMENTE.
+RESERV;2;1;07/12/2026;11;1
+
+# CADASTRO DE MAIS UM JOGADOR.
+CLIENTE;Lionel Messi;messi@ufv.br
+
+DATA;04/12/2026
+HORA;19
+PRECO;2;48
+EDITAR_QUADRA;6;Arena Central;Rua das Palmeiras, 120, Vicosa-MG;58
+DISPONIVEL;1;05/12/2026;8;2
+RESERVA;2;2;07/12/2026;10;1
+RESERVA;7;5;08/12/2026;16;1
+
+# TESTE DE DATA IMPOSSIVEL.
+DATA;31/02/2026
+CLIENTE;Cristiano Ronaldo;cristiano@ufv.br
+RESERVA;3;3;08/12/2026;9;1
+
+# RECUPERACAO DA DATA.
+DATA;05/12/2026
+HORA;22
+CONCLUIR;5
+CONCLUIR;6
+AVALIAR;5;5;Arena muito bem iluminada.
+RESERVA;5;6;09/12/2026;15;2
+
+DATA;06/12/2026
+HORA;20
 CONCLUIR;7
 CONCLUIR;8
+RESERVA;1;1;10/12/2026;8;2
+RESERVA;2;2;10/12/2026;10;1
+RESERVA;8;3;11/12/2026;9;1
+
+# MANUTENCAO DA PISCINA.
+MANUTENCAO;3;12/12/2026;13/12/2026;Revisao preventiva da piscina
+
+# TESTE DE CONFLITO: tentativa de reserva durante a manutencao.
+RESERVA;6;3;12/12/2026;14;1
+
+DATA;07/12/2026
+HORA;21
 CONCLUIR;9
-CONCLUIR;10
+RESERVA;3;4;12/12/2026;14;2
+RESERVA;4;5;12/12/2026;16;1
+AVALIAR;7;4;Bom atendimento.
+
+# TESTES COM IDENTIFICADORES INEXISTENTES.
+PRECO;999;70
+DESBLOQUEAR;999
+
+DATA;08/12/2026
+HORA;18
+DISPONIVEL;1;13/12/2026;8;2
+ESTRATEGI;1;PICO
+ESTRATEGIA;1;PICO
+RESERVA;5;6;13/12/2026;9;2
+CANCELAR;10
+
+# CADASTRO DE MAIS UM JOGADOR.
+DATA;09/12/2026
+HORA;
+RESERVA;6;6;14/12/2026;10;1
+CLIENTE;Neymar Jr;neymar@ufv.br
+HORA;17
+RESERVA;6;6;14/12/2026;10;1
+DISPONIVEL;6;14/12/2026;10;1
+
+DATA;10/12/2026
+HORA;20
 CONCLUIR;11
+AVALIAR;11;5;Excelente experiencia.
+PRECO;6;62
+ATIVAR;6
+RESERVA;7;1;15/12/2026;8;2
+RESERVA;8;2;15/12/2026;10;1
+
+# TESTE DE RESERVA COM CAMPO VAZIO.
+DATA;11/12/2026
+HORA;19
+RESERVA;1;;16/12/2026;8;2
+
+# CADASTRO DO ULTIMO CLIENTE.
+CLIENTE;Ronaldinho Gaúcho;ronaldinho@ufv.br
+RESERVA;9;3;16/12/2026;9;1
+DISPONIVEL;3;16/12/2026;9;1
+
+DATA;12/12/2026
+HORA;21
 CONCLUIR;12
 CONCLUIR;13
+ESTRATEGIA;3;MENSALISTA
+MANUTENCAO;999;14/12/2026;15/12/2026;Quadra inexistente
+RESERVA;2;4;17/12/2026;18;2
+
+# TESTE DE DATA INVALIDA E RECUPERACAO.
+DATA;20/14/2026
+RESERVA;3;5;18/12/2026;16;1
+
+DATA;13/12/2026
+HORA;20
+RESERVA;3;5;18/12/2026;16;1
+AVALIAR_QUADRA;1;1;9;Nota fora do intervalo
+
+DATA;14/12/2026
+HORA;22
+RESERVA;4;6;19/12/2026;10;2
+RESERVA;5;2;19/12/2026;14;1
+
+# TESTES DE FALTAS E BLOQUEIO AUTOMATICO DO CLIENTE.
+HORA;6
+RESERVA;10;1;14/12/2026;8;1
+RESERVA;10;1;14/12/2026;9;1
+RESERVA;10;1;14/12/2026;10;1
+HORA;22
+FALTA;26
+FALTA;27
+FALTA;28
+
+# CONCLUSAO E AVALIACAO.
+CANCELAR;14
 CONCLUIR;14
-CONCLUIR;15
-CONCLUIR;16
-CONCLUIR;17
+AVALIAR_QUADRA;2;6;5;Boa estrutura e atendimento.
 
-# AVALIACOES DE RESERVAS CONCLUIDAS EM DIFERENTES QUADRAS.
-AVALIAR;2;5;Otimo espaco e boa organizacao
-AVALIAR;3;4;Boa estrutura e piscina bem cuidada
-AVALIAR;4;5;Quadra excelente para jogar
-AVALIAR;7;4;Pista bem conservada
-AVALIAR;8;5;Excelente horario e atendimento
-AVALIAR;10;4;Boa quadra para futsal
-AVALIAR;11;5;Muito bom espaco para volei
-AVALIAR;13;4;Quadra coberta e bem estruturada
-AVALIAR;14;5;Excelente experiencia esportiva
-AVALIAR;15;4;Boa estrutura e preco justo
-AVALIAR;16;2;Piso precisa de reparos
-# TESTE DE REGRA: novo cupom nao e concedido enquanto o cliente ja possui um ativo.
-AVALIAR_QUADRA;1;6;2;Iluminacao precisa de melhorias
-AVALIAR;17;4;Quadra confortavel e organizada
-
-# REGISTRO DAS TRES FALTAS DO RENAN E BLOQUEIO AUTOMATICO.
-# FALTA recebe o ID DA RESERVA, nao o ID do cliente.
-FALTA;19
-FALTA;20
-FALTA;21
-FALTA;22
-
-# NOVAS RESERVAS FUTURAS: ALGUMAS PERMANECEM CONFIRMADAS NO RELATORIO.
-RESERVA;1;1;15/12/2026;8;2
-RESERVA;2;2;15/12/2026;10;2
-RESERVA;4;4;15/12/2026;14;2
-RESERVA;5;5;15/12/2026;16;2
-RESERVA;1;3;14/12/2026;9;1
-
-# AVALIACOES NA ARENA OFFBEAT: Rhyan e Fabio ainda nao concluiram reservas nela.
-# TESTE DE ERRO: cliente sem reserva concluida na quadra.
-AVALIAR_QUADRA;4;6;1;Piso precisa de reparos
-# TESTE DE ERRO: cliente sem reserva concluida na quadra.
-AVALIAR_QUADRA;5;6;2;Estrutura precisa de manutencao
-# TESTE DE ERRO: comando desconhecido.
-COMANDO_INEXISTENTE;teste
-
-# NOVA MANUTENCAO: reserva do Arthur sera cancelada e ele recebera cupom de 10%.
-RESERVA;2;3;16/12/2026;10;2
-MANUTENCAO;3;16/12/2026;17/12/2026;Revisao preventiva da piscina
-ENCERRAR_MANUTENCAO;2
-
-# EXCLUSAO DA ARENA OFFBEAT (ID 6).
+# EXCLUSAO DA QUADRA ADICIONAL.
 EXCLUIR_QUADRA;6
-
-ATIVAR;7
-
-# A QUADRA POLIESPORTIVA (ID 7) PERMANECE CADASTRADA, MAS INATIVA.
-# O RENAN PERMANECE BLOQUEADO COM TRES FALTAS. NAO DESBLOQUEAR.
-# O ARTHUR PERMANECE COM CUPOM DE 10% ATE SUA PROXIMA RESERVA.
-# ================================================================
-
-# ================================================================
-
-# ================================================================
