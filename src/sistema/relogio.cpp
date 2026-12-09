@@ -1,13 +1,31 @@
 #include "sistema/relogio.hpp"
 #include "util/data.hpp"
-// Construtor da classe Relogio. Inicializa a data e a hora com valores padrao.
-Relogio::Relogio() {
-    data_ = "2026-10-31";
-    hora_ = 0;
+#include <ctime>
+#include <stdexcept>
+
+std::string Relogio::dataAtualDoComputador() {
+    const std::time_t agora = std::time(nullptr);
+    if (agora == static_cast<std::time_t>(-1)) {
+        throw std::runtime_error("Não foi possível obter a data atual do sistema.");
+    }
+
+    const std::tm* dataLocal = std::localtime(&agora);
+    if (dataLocal == nullptr) {
+        throw std::runtime_error("Não foi possível converter a data atual do sistema.");
+    }
+
+    char data[11] = {};
+    if (std::strftime(data, sizeof(data), "%Y-%m-%d", dataLocal) == 0) {
+        throw std::runtime_error("Não foi possível formatar a data atual do sistema.");
+    }
+    return data;
 }
-// Retorna true se a data for valida e a hora estiver entre 0 e 23. Caso contrario, retorna false.
+
+// O relógio começa na data local do computador; o gestor pode avançá-lo para testes.
+Relogio::Relogio() : data_(dataAtualDoComputador()), hora_(0) {}
+// Retorna false se a data for invalida ou anterior a data atual do sistema.
 bool Relogio::definirData(const std::string& data) {
-    if (!Data::valida(data)) {
+    if (!Data::valida(data) || data < data_) {
         return false;
     }
     data_ = data;

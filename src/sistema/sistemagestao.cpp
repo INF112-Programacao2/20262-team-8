@@ -40,8 +40,14 @@ void SistemaGestao::cadastrarEspacosUFV() {
 // ===================================================== data de hoje ====
 bool SistemaGestao::definirDataHoje(const std::string& data) {
     return executarOperacao<bool>([&]() {
-        if (!relogio_.definirData(data)) {
+        if (!Data::valida(data)) {
             throw ErroValidacao("Data de hoje inválida. Use o formato DD/MM/AAAA.");
+        }
+        if (data < relogio_.getData()) {
+            throw ErroValidacao("Não é possível alterar a data para antes da data atual.");
+        }
+        if (!relogio_.definirData(data)) {
+            throw ErroValidacao("Não foi possível atualizar a data do sistema.");
         }
         return true;
     }, false);

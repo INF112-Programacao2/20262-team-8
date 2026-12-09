@@ -74,6 +74,7 @@ O sistema possui dois perfis de navegação:
 - Aplicação de políticas de cancelamento com diferentes percentuais de reembolso.
 - Verificação de conflitos de horário e disponibilidade.
 - Bloqueio de clientes após três faltas sem aviso.
+- A data inicial do sistema corresponde à data local do computador e não pode ser retrocedida.
 - Registro de avaliações vinculadas a reservas concluídas.
 - Avaliação de uma quadra somente após o cliente concluir ao menos uma reserva nela.
 - Uma avaliação negativa só concede cupom se o cliente ainda não tiver outro desconto ativo.

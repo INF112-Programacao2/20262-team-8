@@ -1,5 +1,6 @@
 #include "gui/app.hpp"
 #include "sistema/excecoes.hpp"
+#include "sistema/relogio.hpp"
 #include <exception>
 
 using namespace ui;
@@ -438,7 +439,7 @@ bool App::tratarTelaVitrine(const sf::Event& e) {
             tela_ = Tela::NovaReserva;
         }
     }
-    return true;
+    return false;
 }
 
 // Trata a tela de configuração de um espaço (só para o gestor): estratégia de preço, ativar ou
@@ -475,15 +476,8 @@ bool App::tratarVoltarModalidades(const sf::Event& e) {
     return false;
 }
 
-// Navegação por teclado entre os campos de texto da tela (Tab e Shift+Tab) e atualização dos
-// campos de data/hora simuladas do gestor.
+// Navegação por teclado entre os campos de texto da tela (Tab e Shift+Tab).
 void App::tratarNavegacaoPorTeclado(const sf::Event& e, TextField* campos[]) {
-    // O relógio simulado fica disponível apenas no perfil gestor.
-    if (perfil_ == PerfilAcesso::Gestor) {
-        hojeCampo_.tratar(e);
-        horaCampo_.tratar(e);
-    }
-
     // Tab passa para o próximo campo de texto.
     const auto* tecla = e.getIf<sf::Event::KeyPressed>();
     if (tecla != nullptr && tecla->code == sf::Keyboard::Key::Tab) {
@@ -549,29 +543,68 @@ void App::tratarConteudoDaTela(const sf::Event& e) {
     }
 }
 
-// Aplica ao sistema a data e a hora digitadas pelo gestor (o sistema não lê o relógio real).
+// Aplica ao sistema a data e a hora digitadas pelo gestor.
 // Valores inválidos ou iguais aos atuais são ignorados.
 void App::sincronizarRelogioSimulado() {
-    // Se a data de hoje digitada é válida e mudou, o sistema passa a usá-la.
-    const std::string hoje = dataBrParaIso(hojeCampo_.valor());
-    if (perfil_ == PerfilAcesso::Gestor && SistemaGestao::dataValida(hoje) &&
-        hoje != sistema_.getDataHoje()) {
-        sistema_.definirDataHoje(hoje);
-        atualizarListas();
+    if (perfil_ != PerfilAcesso::Gestor) return;
+
+    const std::string dataComputador = Relogio::dataAtualDoComputador();
+    const std::string textoData = hojeCampo_.valor();
+    const std::string hoje = dataBrParaIso(textoData);
+    if (textoData.empty() && !hojeCampo_.focado()) {
+        hojeCampo_.definir(dataIsoParaBr(dataComputador));
+        mensagem("A data não pode ficar vazia. O campo foi redefinido para a data do computador.",
+                 false);
+    } else if (textoData.size() == 10 && !SistemaGestao::dataValida(hoje)) {
+        hojeCampo_.definir(dataIsoParaBr(dataComputador));
+        hojeCampo_.focar(false);
+        mensagem("Data inválida. O campo foi redefinido para a data do computador.", false);
+    } else if (SistemaGestao::dataValida(hoje) && hoje != sistema_.getDataHoje()) {
+        if (hoje < sistema_.getDataHoje()) {
+            if (hoje != dataComputador) {
+                hojeCampo_.definir(dataIsoParaBr(dataComputador));
+                hojeCampo_.focar(false);
+                mensagem("Não é possível alterar a data para antes da data atual.", false);
+            }
+        } else if (sistema_.definirDataHoje(hoje)) {
+            atualizarListas();
+        } else {
+            hojeCampo_.definir(dataIsoParaBr(dataComputador));
+            hojeCampo_.focar(false);
+            mensagem(sistema_.getUltimoErro(), false);
+        }
+    }
+
+    if (horaCampo_.valor().empty() && !horaCampo_.focado()) {
+        horaCampo_.definir(std::to_string(sistema_.getHoraAgora()));
+        mensagem("A hora não pode ficar vazia. O campo foi redefinido para o horário atual.", false);
     }
 
     // O mesmo vale para a hora de agora (0 a 23).
     int hora = 0;
-    if (perfil_ == PerfilAcesso::Gestor && lerInteiro(horaCampo_.valor(), hora) &&
+    if (lerInteiro(horaCampo_.valor(), hora) &&
         hora <= 23 && hora != sistema_.getHoraAgora()) {
         sistema_.definirHoraAgora(hora);
     }
 }
 
-// Ponto de entrada de cada evento. Cada etapa devolve true se consumiu o evento, e aí as
-// seguintes não rodam; por fim o relógio simulado é sincronizado.
+// Campos globais do gestor são tratados antes dos eventos específicos de cada tela.
 void App::tratarEvento(const sf::Event& e) {
     TextField* campos[6] = {};
+    if (perfil_ == PerfilAcesso::Gestor) {
+        if (hojeCampo_.tratar(e) && hojeCampo_.valor().empty()) {
+            hojeCampo_.focar(false);
+        }
+        if (horaCampo_.tratar(e) && horaCampo_.valor().empty()) {
+            horaCampo_.focar(false);
+        }
+        if (const auto* tecla = e.getIf<sf::Event::KeyPressed>();
+            tecla != nullptr && tecla->code == sf::Keyboard::Key::Tab) {
+            if (hojeCampo_.focado()) hojeCampo_.focar(false);
+            if (horaCampo_.focado()) horaCampo_.focar(false);
+        }
+        sincronizarRelogioSimulado();
+    }
     if (tratarTelaInicialOuAcesso(e)) return;
     if (tratarMenu(e, campos)) return;
     if (tratarTelaVitrine(e)) return;
@@ -580,7 +613,6 @@ void App::tratarEvento(const sf::Event& e) {
 
     tratarNavegacaoPorTeclado(e, campos);
     tratarConteudoDaTela(e);
-    sincronizarRelogioSimulado();
 }
 
 // ================================================================== ações ====

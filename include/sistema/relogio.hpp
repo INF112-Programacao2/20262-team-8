@@ -3,12 +3,14 @@
 
 #include <string>
 
-// Data e hora de "agora". O sistema nao le o relogio do computador:
-// quem define o dia e a hora e o usuario (isso permite testar).
+// Data e hora simuladas. A data inicial vem do computador e depois so pode
+// avancar; o gestor pode ajustar a hora normalmente para facilitar testes.
 
 class Relogio {
 public:
     Relogio();
+
+    static std::string dataAtualDoComputador();
 
     bool definirData(const std::string& data);
 
