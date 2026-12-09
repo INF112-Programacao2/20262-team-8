@@ -55,7 +55,9 @@ const Quadra* Reserva::getQuadra() const { return quadra_; }
 
 int Reserva::getQuadraId() const { return quadraId_; }
 
-std::string Reserva::getNomeQuadra() const { return nomeQuadra_; }
+std::string Reserva::getNomeQuadra() const {
+    return quadra_ != nullptr ? quadra_->getNome() : nomeQuadra_;
+}
 
 bool Reserva::temReembolsoPendente() const { return reembolsoPendente_; }
 
@@ -66,7 +68,12 @@ void Reserva::cancelarPorExclusao() {
     }
 }
 
-void Reserva::desvincularQuadra() { quadra_ = nullptr; }
+void Reserva::desvincularQuadra() {
+    if (quadra_ != nullptr) {
+        nomeQuadra_ = quadra_->getNome();
+        quadra_ = nullptr;
+    }
+}
 
 std::string Reserva::getDataReserva() const {
     return dataReserva_;
