@@ -39,12 +39,18 @@ int ServicoAvaliacoes::avaliar(int reservaId, int nota, const std::string& comen
     reserva->marcarAvaliada();
 
     // Cliente insatisfeito (a avaliacao diz se e reclamacao): a quadra recebe
-    // uma reclamacao e o cliente ganha um cupom de compensacao.
+    // uma reclamacao e o cliente pode ganhar um cupom de compensacao.
     if (reclamacao) {
         quadra->adicionarReclamacao();
-        cliente->receberCupom(CUPOM_RECLAMACAO);
-        mensagens_.aviso("Cliente insatisfeito: ganhou cupom de " +
-                         std::to_string(CUPOM_RECLAMACAO) + "% na próxima reserva.");
+        if (cliente->getDescontoProximaReserva() == 0) {
+            cliente->receberCupom(CUPOM_RECLAMACAO);
+            mensagens_.aviso("Cliente insatisfeito: ganhou cupom de " +
+                             std::to_string(CUPOM_RECLAMACAO) + "% na próxima reserva.");
+        } else {
+            mensagens_.aviso("Cliente insatisfeito: já possui um cupom de " +
+                             std::to_string(cliente->getDescontoProximaReserva()) +
+                             "%; nenhum novo desconto foi concedido.");
+        }
 
         // Muitas reclamacoes colocam a quadra em revisao (fica inativa).
         if (quadra->getReclamacoes() >= RECLAMACOES_PARA_REVISAO && quadra->isAtiva()) {
@@ -102,9 +108,15 @@ int ServicoAvaliacoes::avaliarQuadra(int clienteId, int quadraId, int nota,
     avaliacoes_.adicionar(std::move(nova));
     if (reclamacao) {
         quadra->adicionarReclamacao();
-        cliente->receberCupom(CUPOM_RECLAMACAO);
-        mensagens_.aviso("Você recebeu um cupom de " +
-                         std::to_string(CUPOM_RECLAMACAO) + "% na próxima reserva.");
+        if (cliente->getDescontoProximaReserva() == 0) {
+            cliente->receberCupom(CUPOM_RECLAMACAO);
+            mensagens_.aviso("Você recebeu um cupom de " +
+                             std::to_string(CUPOM_RECLAMACAO) + "% na próxima reserva.");
+        } else {
+            mensagens_.aviso("Você já possui um cupom de " +
+                             std::to_string(cliente->getDescontoProximaReserva()) +
+                             "%; nenhum novo desconto foi concedido.");
+        }
         if (quadra->getReclamacoes() >= RECLAMACOES_PARA_REVISAO && quadra->isAtiva()) {
             quadra->setAtiva(false);
             mensagens_.acrescentarAviso(" A quadra entrou em revisão após receber reclamações.");

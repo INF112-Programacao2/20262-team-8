@@ -76,6 +76,7 @@ O sistema possui dois perfis de navegação:
 - Bloqueio de clientes após três faltas sem aviso.
 - Registro de avaliações vinculadas a reservas concluídas.
 - Avaliação de uma quadra somente após o cliente concluir ao menos uma reserva nela.
+- Uma avaliação negativa só concede cupom se o cliente ainda não tiver outro desconto ativo.
 - Tratamento de reclamações e destaque de espaços conforme as avaliações.
 - Bloqueio de reservas durante períodos de manutenção e tratamento das reservas afetadas.
 
