@@ -6,6 +6,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <cmath>
 // Construtor da classe ProcessadorLote. Recebe uma referencia para o sistema de gestao.
 ProcessadorLote::ProcessadorLote(SistemaGestao& sistema)
     : sistema_(sistema), qtdComandos_(0), qtdErros_(0), qtdConflitos_(0) {
@@ -170,8 +171,8 @@ bool ProcessadorLote::executarComando(const std::string& linha, std::string& res
     int id = 0;
     bool ok = true;
     // Comandos de cadastro e configuracao do sistema
-    if (comando == "HOJE") {
-        if (n < 2) { resultado = "Uso: HOJE;DD/MM/AAAA"; return false; }
+    if (comando == "DATA") {
+        if (n < 2) { resultado = "Uso: DATA;DD/MM/AAAA"; return false; }
         const std::string dataISO = Data::paraISO(c[1]);
         ok = !dataISO.empty() && sistema_.definirDataHoje(dataISO);
         resultado = ok ? "Data de hoje: " + Data::paraBR(dataISO) :
@@ -342,8 +343,8 @@ bool ProcessadorLote::executarComando(const std::string& linha, std::string& res
     }
 
     // Efeitos em outras classes (cupom, reservas canceladas por manutencao...).
-    // HOJE e HORA nao geram aviso (o ultimo aviso guardado seria de outro comando).
-    bool geraAviso = (comando != "HOJE" && comando != "HORA");
+    // DATA e HORA nao geram aviso (o ultimo aviso guardado seria de outro comando).
+    bool geraAviso = (comando != "DATA" && comando != "HORA");
     if (ok && geraAviso && !sistema_.getUltimoAviso().empty()) {
         resultado += " | " + sistema_.getUltimoAviso();
     }
@@ -362,48 +363,256 @@ bool ProcessadorLote::processar(const std::string& arquivoEntrada, const std::st
     qtdComandos_ = 0;
     qtdErros_ = 0;
     qtdConflitos_ = 0;
+    erro_.clear();
+
+    // O relogio comeca indisponivel para o lote, mesmo que Relogio tenha
+    // valores internos padrao. DATA e HORA validas liberam as operacoes dependentes.
+    bool dataDisponivel = false;
+    bool horaDisponivel = false;
+
+    const auto dataNoFormatoBR = [](const std::string& valor) -> bool {
+        if (valor.size() != 10 || valor[2] != '/' || valor[5] != '/') return false;
+        for (std::string::size_type i = 0; i < valor.size(); ++i) {
+            if (i == 2 || i == 5) continue;
+            if (valor[i] < '0' || valor[i] > '9') return false;
+        }
+        return !Data::paraISO(valor).empty();
+    };
 
     std::string saida = "=== LOG DA SIMULACAO EM LOTE ===\nEntrada: " + arquivoEntrada + "\n\n";
     std::string linha;
     int numeroLinha = 0;
+
     while (std::getline(entrada, linha)) {
-        numeroLinha++;
+        ++numeroLinha;
         linha = limpar(linha);
-        if (linha.empty() || linha[0] == '#') {
-            continue;
-        }
+        if (linha.empty() || linha[0] == '#') continue;
+
         std::string resultado;
         bool ok = false;
+        bool estruturaValida = true;
         const bool linhaExcessiva = linha.size() > LimitesEntrada::LINHA_LOTE;
+        const int MAX_CAMPOS = 8;
+        std::string c[MAX_CAMPOS];
+        int n = dividir(linha, ';', c, MAX_CAMPOS);
+        const std::string comando = maiusculas(c[0]);
+
+        // Se DATA/HORA forem escritas incorretamente, invalidamos o estado
+        // correspondente. Uma nova linha valida pode recupera-lo mais adiante.
+        if (comando == "DATA" && linha.find(';') == std::string::npos) dataDisponivel = false;
+        if (comando == "HORA" && linha.find(';') == std::string::npos) horaDisponivel = false;
+
         if (linhaExcessiva) {
+            estruturaValida = false;
             resultado = "Linha excede o limite de " +
                         std::to_string(LimitesEntrada::LINHA_LOTE) + " caracteres.";
+        } else if (c[0].empty()) {
+            estruturaValida = false;
+            resultado = "Nome do comando vazio.";
+        } else if (linha.find(';') == std::string::npos) {
+            estruturaValida = false;
+            resultado = "Separador ';' ausente no comando " + comando + ".";
         } else {
-            try {
-                ok = executarComando(linha, resultado);
-            } catch (const ErroSistema& erro) {
-                resultado = erro.what();
-            } catch (const std::exception& erro) {
-                resultado = std::string("Falha inesperada ao executar comando: ") + erro.what();
-            } catch (...) {
-                resultado = "Falha inesperada de origem desconhecida ao executar comando.";
+            int minimo = 0;
+            int maximo = 0;
+            if (comando == "DATA" || comando == "HORA" || comando == "EXCLUIR_QUADRA" ||
+                comando == "DESBLOQUEAR" || comando == "ATIVAR" || comando == "CANCELAR" ||
+                comando == "CONCLUIR" || comando == "FALTA" || comando == "ENCERRAR_MANUTENCAO") {
+                minimo = maximo = 2;
+            } else if (comando == "CLIENTE") {
+                minimo = maximo = 3;
+            } else if (comando == "QUADRA") {
+                minimo = 6; maximo = 7;
+            } else if (comando == "DISPONIVEL") {
+                minimo = maximo = 5;
+            } else if (comando == "RESERVA") {
+                minimo = 5; maximo = 6;
+            } else if (comando == "PRECO" || comando == "ESTRATEGIA") {
+                minimo = maximo = 3;
+            } else if (comando == "EDITAR_QUADRA") {
+                minimo = maximo = 5;
+            } else if (comando == "AVALIAR") {
+                minimo = 3; maximo = 4;
+            } else if (comando == "AVALIAR_QUADRA") {
+                minimo = 4; maximo = 5;
+            } else if (comando == "MANUTENCAO") {
+                minimo = 4; maximo = 5;
+            } else {
+                estruturaValida = false;
+                resultado = "Comando desconhecido: " + c[0] + ".";
+            }
+
+            if (estruturaValida && (n < minimo || n > maximo)) {
+                estruturaValida = false;
+                resultado = "Quantidade incorreta de campos para " + comando + ". Esperado: " +
+                    std::to_string(minimo) + (minimo == maximo ? " campo(s)." :
+                    " a " + std::to_string(maximo) + " campos.");
+            }
+
+            if (estruturaValida) {
+                int obrigatorios = n;
+                if (comando == "AVALIAR" || comando == "AVALIAR_QUADRA" || comando == "MANUTENCAO") obrigatorios = minimo;
+                if (comando == "QUADRA" && n == 7) obrigatorios = 6;
+                if (comando == "RESERVA" && n == 6) obrigatorios = 6;
+
+                for (int i = 1; i < obrigatorios; ++i) {
+                    if (c[i].empty()) {
+                        estruturaValida = false;
+                        resultado = "Campo " + std::to_string(i + 1) + " vazio no comando " + comando + ".";
+                        break;
+                    }
+                }
+            }
+
+            if (estruturaValida) {
+                int inteiro = 0;
+                double decimalValor = 0.0;
+                const auto exigeInteiro = [&](int indice) {
+                    if (indice >= n || !lerInteiro(c[indice], inteiro)) {
+                        estruturaValida = false;
+                        resultado = "Campo " + std::to_string(indice + 1) +
+                                    " deve ser um numero inteiro em " + comando + ".";
+                    }
+                };
+                const auto exigeDecimal = [&](int indice) {
+                    if (indice >= n || !lerDecimal(c[indice], decimalValor) || !std::isfinite(decimalValor)) {
+                        estruturaValida = false;
+                        resultado = "Campo " + std::to_string(indice + 1) +
+                                    " deve ser numerico em " + comando + ".";
+                    }
+                };
+
+                if (comando == "DATA") {
+                    if (!dataNoFormatoBR(c[1])) {
+                        estruturaValida = false;
+                        resultado = "DATA invalida. Use uma data real no formato DD/MM/AAAA.";
+                        dataDisponivel = false;
+                    }
+                } else if (comando == "HORA") {
+                    exigeInteiro(1);
+                    if (estruturaValida) {
+                        int hora = 0;
+                        lerInteiro(c[1], hora);
+                        if (hora < 0 || hora > 23) {
+                            estruturaValida = false;
+                            resultado = "HORA invalida. Informe um valor entre 0 e 23.";
+                        }
+                    }
+                    if (!estruturaValida) horaDisponivel = false;
+                } else if (comando == "CLIENTE") {
+                    // Nome e e-mail sao texto livre, mas nao podem estar vazios.
+                } else if (comando == "QUADRA") {
+                    exigeDecimal(3);
+                    Categoria categoria = Categoria::Simples;
+                    if (estruturaValida && !lerCategoria(c[4], categoria)) {
+                        estruturaValida = false; resultado = "Categoria desconhecida em QUADRA.";
+                    }
+                    if (estruturaValida && n >= 7) {
+                        TipoPolitica politica = TipoPolitica::Flexivel;
+                        if (!lerPolitica(c[6], politica)) {
+                            estruturaValida = false; resultado = "Politica desconhecida em QUADRA.";
+                        }
+                    }
+                    if (estruturaValida) {
+                        std::string nomes[Quadra::MAX_TIPOS];
+                        TipoQuadra tipos[Quadra::MAX_TIPOS];
+                        const int qtd = dividir(c[5], ',', nomes, Quadra::MAX_TIPOS);
+                        for (int i = 0; i < qtd; ++i) {
+                            if (nomes[i].empty() || !lerModalidade(nomes[i], tipos[i])) {
+                                estruturaValida = false;
+                                resultado = "Modalidade vazia ou desconhecida em QUADRA.";
+                                break;
+                            }
+                        }
+                    }
+                } else if (comando == "DISPONIVEL") {
+                    exigeInteiro(1); if (estruturaValida) exigeInteiro(3); if (estruturaValida) exigeInteiro(4);
+                    if (estruturaValida && !dataNoFormatoBR(c[2])) {
+                        estruturaValida = false; resultado = "Data invalida em DISPONIVEL; use DD/MM/AAAA.";
+                    }
+                } else if (comando == "RESERVA") {
+                    exigeInteiro(1); if (estruturaValida) exigeInteiro(2); if (estruturaValida) exigeInteiro(4);
+                    if (estruturaValida && n >= 6) exigeInteiro(5);
+                    if (estruturaValida && !dataNoFormatoBR(c[3])) {
+                        estruturaValida = false; resultado = "Data invalida em RESERVA; use DD/MM/AAAA.";
+                    }
+                } else if (comando == "PRECO") {
+                    exigeInteiro(1); if (estruturaValida) exigeDecimal(2);
+                } else if (comando == "ESTRATEGIA") {
+                    exigeInteiro(1);
+                    TipoEstrategia estrategia = TipoEstrategia::Padrao;
+                    if (estruturaValida && !lerEstrategia(c[2], estrategia)) {
+                        estruturaValida = false; resultado = "Estrategia desconhecida.";
+                    }
+                } else if (comando == "EDITAR_QUADRA") {
+                    exigeInteiro(1); if (estruturaValida) exigeDecimal(4);
+                } else if (comando == "EXCLUIR_QUADRA" || comando == "DESBLOQUEAR" || comando == "ATIVAR" ||
+                           comando == "CANCELAR" || comando == "CONCLUIR" || comando == "FALTA" ||
+                           comando == "ENCERRAR_MANUTENCAO") {
+                    exigeInteiro(1);
+                } else if (comando == "AVALIAR") {
+                    exigeInteiro(1); if (estruturaValida) exigeInteiro(2);
+                } else if (comando == "AVALIAR_QUADRA") {
+                    exigeInteiro(1); if (estruturaValida) exigeInteiro(2); if (estruturaValida) exigeInteiro(3);
+                } else if (comando == "MANUTENCAO") {
+                    exigeInteiro(1);
+                    if (estruturaValida && (!dataNoFormatoBR(c[2]) || !dataNoFormatoBR(c[3]))) {
+                        estruturaValida = false; resultado = "Datas invalidas em MANUTENCAO; use DD/MM/AAAA.";
+                    }
+                }
             }
         }
 
-        qtdComandos_++;
-        if (!ok) {
-            qtdErros_++;
-        }
-        saida += "[linha " + std::to_string(numeroLinha) + "] ";
-        if (linhaExcessiva) {
-            saida += "[conteúdo omitido: linha excessivamente longa]\n";
+        // Uma linha com erro estrutural e registrada, mas nao interrompe a semana.
+        // Se for uma atualizacao de relogio, o respectivo estado fica indisponivel.
+        if (!estruturaValida) {
+            if (comando == "DATA") dataDisponivel = false;
+            if (comando == "HORA") horaDisponivel = false;
+            ok = false;
         } else {
-            saida += linha + "\n";
+            const bool precisaDataHora = (comando == "DISPONIVEL" || comando == "RESERVA" ||
+                                          comando == "CONCLUIR" || comando == "FALTA");
+            const bool precisaData = (comando == "CANCELAR");
+
+            if (precisaDataHora && (!dataDisponivel || !horaDisponivel)) {
+                ok = false;
+                resultado = "Operacao bloqueada: ";
+                if (!dataDisponivel && !horaDisponivel) resultado += "DATA e HORA ainda nao estao validas.";
+                else if (!dataDisponivel) resultado += "DATA ainda nao esta valida.";
+                else resultado += "HORA ainda nao esta valida.";
+            } else if (precisaData && !dataDisponivel) {
+                ok = false;
+                resultado = "Operacao bloqueada: DATA ainda nao esta valida.";
+            } else {
+                try {
+                    ok = executarComando(linha, resultado);
+                } catch (const ErroSistema& erro) {
+                    resultado = erro.what();
+                    ok = false;
+                } catch (const std::exception& erro) {
+                    resultado = std::string("Falha inesperada ao executar comando: ") + erro.what();
+                    ok = false;
+                } catch (...) {
+                    resultado = "Falha inesperada de origem desconhecida ao executar comando.";
+                    ok = false;
+                }
+
+                // Somente uma atualizacao realmente aceita pelo sistema recupera o relogio.
+                if (comando == "DATA") dataDisponivel = ok;
+                if (comando == "HORA") horaDisponivel = ok;
+            }
         }
+
+        ++qtdComandos_;
+        if (!ok) ++qtdErros_;
+        saida += "[linha " + std::to_string(numeroLinha) + "] " + linha + "\n";
         saida += std::string(ok ? "    OK:   " : "    ERRO: ") + resultado + "\n";
     }
     entrada.close();
 
+    saida += "\n--- ESTADO FINAL DO RELOGIO ---\n";
+    saida += std::string("DATA: ") + (dataDisponivel ? "valida" : "indisponivel") + "\n";
+    saida += std::string("HORA: ") + (horaDisponivel ? "valida" : "indisponivel") + "\n";
     saida += "\n" + gerarRelatorio();
 
     std::ofstream arquivo(arquivoSaida.c_str());
