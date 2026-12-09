@@ -31,6 +31,10 @@ int ServicoAvaliacoes::avaliar(int reservaId, int nota, const std::string& comen
     if (quadra == nullptr) { throw ErroNaoEncontrado("A quadra desta reserva não está mais cadastrada."); }
     Cliente* cliente = reserva->getCliente();
 
+    if (clienteJaAvaliouQuadra(cliente->getId(), quadra->getId())) {
+        throw ErroEstadoInvalido("Você já avaliou esta quadra.");
+    }
+
     std::unique_ptr<Avaliacao> nova = std::make_unique<Avaliacao>(
         reservaId, cliente->getId(), quadra->getId(), nota, comentario);
     const int idNova = nova->getId();
@@ -38,27 +42,8 @@ int ServicoAvaliacoes::avaliar(int reservaId, int nota, const std::string& comen
     avaliacoes_.adicionar(std::move(nova));
     reserva->marcarAvaliada();
 
-    // Cliente insatisfeito (a avaliacao diz se e reclamacao): a quadra recebe
-    // uma reclamacao e o cliente pode ganhar um cupom de compensacao.
     if (reclamacao) {
-        quadra->adicionarReclamacao();
-        if (cliente->getDescontoProximaReserva() == 0) {
-            cliente->receberCupom(CUPOM_RECLAMACAO);
-            mensagens_.aviso("Cliente insatisfeito: ganhou cupom de " +
-                             std::to_string(CUPOM_RECLAMACAO) + "% na próxima reserva.");
-        } else {
-            mensagens_.aviso("Cliente insatisfeito: já possui um cupom de " +
-                             std::to_string(cliente->getDescontoProximaReserva()) +
-                             "%; nenhum novo desconto foi concedido.");
-        }
-
-        // Muitas reclamacoes colocam a quadra em revisao (fica inativa).
-        if (quadra->getReclamacoes() >= RECLAMACOES_PARA_REVISAO && quadra->isAtiva()) {
-            quadra->setAtiva(false);
-            mensagens_.acrescentarAviso(" A quadra recebeu " +
-                                        std::to_string(RECLAMACOES_PARA_REVISAO) +
-                                        " reclamações e entrou em revisão (inativa).");
-        }
+        aplicarReclamacao(*cliente, *quadra, true);
     }
     return idNova;
 }
@@ -94,11 +79,8 @@ int ServicoAvaliacoes::avaliarQuadra(int clienteId, int quadraId, int nota,
     if (comentario.size() > LimitesEntrada::COMENTARIO) {
         throw ErroLimite("O comentário excede 1000 caracteres.");
     }
-    for (int i = 0; i < avaliacoes_.tamanho(); ++i) {
-        const Avaliacao* existente = avaliacoes_.obter(i);
-        if (existente->getClienteId() == clienteId && existente->getQuadraId() == quadraId) {
-            throw ErroEstadoInvalido("Você já avaliou esta quadra.");
-        }
+    if (clienteJaAvaliouQuadra(clienteId, quadraId)) {
+        throw ErroEstadoInvalido("Você já avaliou esta quadra.");
     }
 // Cria a avaliacao e adiciona na colecao.
     std::unique_ptr<Avaliacao> nova = std::make_unique<Avaliacao>(
@@ -107,23 +89,43 @@ int ServicoAvaliacoes::avaliarQuadra(int clienteId, int quadraId, int nota,
     const bool reclamacao = nova->ehReclamacao();
     avaliacoes_.adicionar(std::move(nova));
     if (reclamacao) {
-        quadra->adicionarReclamacao();
-        if (cliente->getDescontoProximaReserva() == 0) {
-            cliente->receberCupom(CUPOM_RECLAMACAO);
-            mensagens_.aviso("Você recebeu um cupom de " +
-                             std::to_string(CUPOM_RECLAMACAO) + "% na próxima reserva.");
-        } else {
-            mensagens_.aviso("Você já possui um cupom de " +
-                             std::to_string(cliente->getDescontoProximaReserva()) +
-                             "%; nenhum novo desconto foi concedido.");
-        }
-        if (quadra->getReclamacoes() >= RECLAMACOES_PARA_REVISAO && quadra->isAtiva()) {
-            quadra->setAtiva(false);
-            mensagens_.acrescentarAviso(" A quadra entrou em revisão após receber reclamações.");
-        }
+        aplicarReclamacao(*cliente, *quadra, false);
     }
     return idNova;
 }
+// Regra unica: cada cliente avalia cada quadra uma vez.
+bool ServicoAvaliacoes::clienteJaAvaliouQuadra(int clienteId, int quadraId) const {
+    for (int i = 0; i < avaliacoes_.tamanho(); ++i) {
+        const Avaliacao* existente = avaliacoes_.obter(i);
+        if (existente->getClienteId() == clienteId && existente->getQuadraId() == quadraId) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Cliente insatisfeito: a quadra recebe uma reclamacao e o cliente pode ganhar um cupom
+// (so se ainda nao tiver outro desconto). Muitas reclamacoes colocam a quadra em revisao.
+void ServicoAvaliacoes::aplicarReclamacao(Cliente& cliente, Quadra& quadra, bool aoGestor) {
+    quadra.adicionarReclamacao();
+    if (cliente.getDescontoProximaReserva() == 0) {
+        cliente.receberCupom(CUPOM_RECLAMACAO);
+        mensagens_.aviso((aoGestor ? "Cliente insatisfeito: ganhou cupom de "
+                                   : "Você recebeu um cupom de ") +
+                         std::to_string(CUPOM_RECLAMACAO) + "% na próxima reserva.");
+    } else {
+        mensagens_.aviso((aoGestor ? "Cliente insatisfeito: já possui um cupom de "
+                                   : "Você já possui um cupom de ") +
+                         std::to_string(cliente.getDescontoProximaReserva()) +
+                         "%; nenhum novo desconto foi concedido.");
+    }
+    if (quadra.getReclamacoes() >= RECLAMACOES_PARA_REVISAO && quadra.isAtiva()) {
+        quadra.setAtiva(false);
+        mensagens_.acrescentarAviso(" A quadra recebeu " + std::to_string(RECLAMACOES_PARA_REVISAO) +
+                                    " reclamações e entrou em revisão (inativa).");
+    }
+}
+
 // Calcula a média das notas de avaliação de uma quadra. Retorna 0 se não houver avaliações.
 double ServicoAvaliacoes::mediaDaQuadra(int quadraId) const {
     int soma = 0;
