@@ -160,9 +160,11 @@ RESERVA;4;4;15/12/2026;14;2
 RESERVA;5;5;15/12/2026;16;2
 RESERVA;1;3;14/12/2026;9;1
 
-# AVALIACOES NEGATIVAS NA ARENA OFFBEAT.
+# AVALIACOES NA ARENA OFFBEAT: Ruan ja concluiu uma reserva nela; Rhyan e Fabio ainda nao.
 AVALIAR_QUADRA;1;6;2;Iluminacao precisa de melhorias
+# TESTE DE ERRO: cliente sem reserva concluida na quadra.
 AVALIAR_QUADRA;4;6;1;Piso precisa de reparos
+# TESTE DE ERRO: cliente sem reserva concluida na quadra.
 AVALIAR_QUADRA;5;6;2;Estrutura precisa de manutencao
 # TESTE DE ERRO: comando desconhecido.
 COMANDO_INEXISTENTE;teste

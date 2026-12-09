@@ -75,6 +75,7 @@ O sistema possui dois perfis de navegação:
 - Verificação de conflitos de horário e disponibilidade.
 - Bloqueio de clientes após três faltas sem aviso.
 - Registro de avaliações vinculadas a reservas concluídas.
+- Avaliação de uma quadra somente após o cliente concluir ao menos uma reserva nela.
 - Tratamento de reclamações e destaque de espaços conforme as avaliações.
 - Bloqueio de reservas durante períodos de manutenção e tratamento das reservas afetadas.
 

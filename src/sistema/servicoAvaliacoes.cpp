@@ -68,6 +68,20 @@ int ServicoAvaliacoes::avaliarQuadra(int clienteId, int quadraId, int nota,
     if (quadra == nullptr) {
         throw ErroNaoEncontrado("Selecione uma quadra para avaliar.");
     }
+    bool clienteVisitouQuadra = false;
+    for (int i = 0; i < reservas_.quantidade(); ++i) {
+        const Reserva* reserva = reservas_.obter(i);
+        const Cliente* clienteReserva = reserva->getCliente();
+        if (reserva->getStatus() == StatusReserva::Concluida &&
+            reserva->getQuadraId() == quadraId &&
+            clienteReserva != nullptr && clienteReserva->getId() == clienteId) {
+            clienteVisitouQuadra = true;
+            break;
+        }
+    }
+    if (!clienteVisitouQuadra) {
+        throw ErroEstadoInvalido("Você só pode avaliar uma quadra após concluir uma reserva nela.");
+    }
     if (nota < 1 || nota > 5) {
         throw ErroValidacao("A nota deve ser de 1 a 5.");
     }
