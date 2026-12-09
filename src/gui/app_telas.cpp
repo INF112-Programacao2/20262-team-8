@@ -354,7 +354,7 @@ void App::desenharConfigurarQuadra() {
     qAtualizarPreco_.desenhar(janela_);
 
     // Bloco: ativar/desativar e excluir o espaço.
-    texto(janela_, "SITUAÇÃO", 13, 230, 315, cor::texto, true);
+    texto(janela_, "SITUAÇÃO", 13, 230, 318, cor::texto, true);
     qAlternar_.desenhar(janela_);
     qExcluir_.desenhar(janela_);
 
