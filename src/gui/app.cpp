@@ -57,7 +57,7 @@ std::string politicaDaQuadra(const Quadra& quadra) {
     return politica->getNome() + " (" + politica->getDescricao() + ")";
 }
 
-// Converte "12" em 12. Devolve false se o texto estiver vazio ou tiver algo que não é dígito.
+// Converte AAAA-MM-DD em DD/MM/AAAA para exibir na tela. Se o formato não bater, devolve o texto como veio.
 std::string dataIsoParaBr(const std::string& data) {
     if (data.size() == 10 && data[4] == '-' && data[7] == '-') {
         return data.substr(8, 2) + "/" + data.substr(5, 2) + "/" + data.substr(0, 4);
@@ -65,6 +65,8 @@ std::string dataIsoParaBr(const std::string& data) {
     return data;
 }
 
+// Converte DD/MM/AAAA (o que o usuário digita) em AAAA-MM-DD (o formato interno).
+// Devolve "" se o formato estiver errado; a existência da data é conferida depois, pelo sistema.
 std::string dataBrParaIso(const std::string& data) {
     if (data.size() != 10 || data[2] != '/' || data[5] != '/') return "";
     for (int i = 0; i < 10; ++i) {
@@ -74,6 +76,8 @@ std::string dataBrParaIso(const std::string& data) {
     return data.substr(6, 4) + "-" + data.substr(3, 2) + "-" + data.substr(0, 2);
 }
 
+// Converte "12" em 12. Devolve false se o texto estiver vazio, tiver mais de 9 caracteres ou
+// algo que não seja dígito (assim o int nunca estoura).
 bool lerInteiro(const std::string& texto, int& resultado) {
     if (texto.empty() || texto.size() > 9) {
         return false;
@@ -262,6 +266,8 @@ void App::voltarInicio() {
     atualizarListas();
 }
 
+// Laço principal da janela: trata os eventos e redesenha a cada quadro. Erros do sistema
+// lançados durante um evento viram mensagem na barra de status, sem derrubar o programa.
 void App::executar() {
     while (janela_.isOpen()) {
         while (auto evento = janela_.pollEvent()) {
@@ -283,6 +289,8 @@ void App::executar() {
     }
 }
 
+// Preenche "campos" com os campos de texto da tela atual, na ordem do Tab, e devolve quantos são.
+// Devolve 0 nas telas sem campos.
 int App::camposDaTela(TextField* campos[]) {
     if (tela_ == Tela::AcessoCliente) {
         campos[0] = &cNome_;
@@ -329,6 +337,7 @@ int App::camposDaTela(TextField* campos[]) {
     return 0;
 }
 
+// Marca só o botão de categoria escolhido (os demais ficam desmarcados). Idem para política e estratégia.
 void App::selecionarCategoria(int indice) {
     for (int i = 0; i < 4; i++) {
         qCategorias_[i].marcado = (i == indice);
@@ -347,6 +356,8 @@ void App::selecionarEstrategia(int indice) {
     }
 }
 
+// Trata as telas de escolha de perfil e de identificação do cliente. Devolve true se o evento
+// foi consumido aqui (não deve seguir para o restante da interface).
 bool App::tratarTelaInicialOuAcesso(const sf::Event& e) {
     // A primeira escolha define apenas o fluxo: cliente se identifica; gestor administra.
     if (tela_ == Tela::Inicio) {
@@ -369,6 +380,9 @@ bool App::tratarTelaInicialOuAcesso(const sf::Event& e) {
     return false;
 }
 
+// Trata o clique no menu lateral: troca de tela (tirando o foco dos campos da tela anterior) ou
+// volta à tela inicial no último item. Devolve true se voltou ao início; senão false, para o
+// evento seguir para a tela escolhida.
 bool App::tratarMenu(const sf::Event& e, TextField* campos[]) {
     const int quantidadeMenu = perfil_ == PerfilAcesso::Cliente ? 4 : 6;
     for (int i = 0; i < quantidadeMenu; i++) {
@@ -400,6 +414,9 @@ bool App::tratarMenu(const sf::Event& e, TextField* campos[]) {
     return false;
 }
 
+// Trata a vitrine de espaços: seleção de cartões e o botão de ação, que abre a configuração
+// (gestor) ou a reserva (cliente, se o espaço estiver ativo e fora de manutenção).
+// Devolve false se a tela atual não for a vitrine.
 bool App::tratarTelaVitrine(const sf::Event& e) {
     if (tela_ != Tela::Quadras) return false;
 
@@ -424,6 +441,8 @@ bool App::tratarTelaVitrine(const sf::Event& e) {
     return true;
 }
 
+// Trata a tela de configuração de um espaço (só para o gestor): estratégia de preço, ativar ou
+// desativar, renomear, preço, excluir e manutenções. Devolve false fora dessa tela.
 bool App::tratarTelaConfiguracao(const sf::Event& e) {
     if (tela_ != Tela::ConfigurarQuadra || perfil_ != PerfilAcesso::Gestor) return false;
     if (configVoltar_.clique(e)) { tela_ = Tela::Quadras; return true; }
@@ -446,6 +465,7 @@ bool App::tratarTelaConfiguracao(const sf::Event& e) {
     return true;
 }
 
+// Botão "voltar" da tela de reserva do cliente, de volta à vitrine. Devolve true se foi clicado.
 bool App::tratarVoltarModalidades(const sf::Event& e) {
     if (tela_ == Tela::NovaReserva && perfil_ == PerfilAcesso::Cliente &&
         rVoltarModalidades_.clique(e)) {
@@ -455,6 +475,8 @@ bool App::tratarVoltarModalidades(const sf::Event& e) {
     return false;
 }
 
+// Navegação por teclado entre os campos de texto da tela (Tab e Shift+Tab) e atualização dos
+// campos de data/hora simuladas do gestor.
 void App::tratarNavegacaoPorTeclado(const sf::Event& e, TextField* campos[]) {
     // O relógio simulado fica disponível apenas no perfil gestor.
     if (perfil_ == PerfilAcesso::Gestor) {
@@ -478,6 +500,8 @@ void App::tratarNavegacaoPorTeclado(const sf::Event& e, TextField* campos[]) {
     }
 }
 
+// Repassa o evento aos componentes da tela atual (listas, campos e botões) e dispara as ações
+// correspondentes. As ações exclusivas do gestor conferem o perfil antes de executar.
 void App::tratarConteudoDaTela(const sf::Event& e) {
     if (tela_ == Tela::Clientes) {
         // A área de clientes é somente consulta para o gestor.
@@ -525,6 +549,8 @@ void App::tratarConteudoDaTela(const sf::Event& e) {
     }
 }
 
+// Aplica ao sistema a data e a hora digitadas pelo gestor (o sistema não lê o relógio real).
+// Valores inválidos ou iguais aos atuais são ignorados.
 void App::sincronizarRelogioSimulado() {
     // Se a data de hoje digitada é válida e mudou, o sistema passa a usá-la.
     const std::string hoje = dataBrParaIso(hojeCampo_.valor());
@@ -542,6 +568,8 @@ void App::sincronizarRelogioSimulado() {
     }
 }
 
+// Ponto de entrada de cada evento. Cada etapa devolve true se consumiu o evento, e aí as
+// seguintes não rodam; por fim o relógio simulado é sincronizado.
 void App::tratarEvento(const sf::Event& e) {
     TextField* campos[6] = {};
     if (tratarTelaInicialOuAcesso(e)) return;
@@ -718,4 +746,3 @@ void App::atualizarReservasDoCliente() {
     }
     cReservas_.terminar();
 }
-
