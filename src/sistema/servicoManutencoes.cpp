@@ -21,6 +21,10 @@ int ServicoManutencoes::registrar(int quadraId, const std::string& dataInicio,
     if (dataFim < dataInicio) {
         throw ErroValidacao("A data final não pode ser antes da data inicial.");
     }
+    if (dataFim < relogio_.getData()) {
+        throw ErroEstadoInvalido("O período de manutenção já terminou (hoje é " +
+                                 Data::paraBR(relogio_.getData()) + ").");
+    }
     if (motivo.empty()) {
         throw ErroValidacao("Informe o motivo da manutenção.");
     }
