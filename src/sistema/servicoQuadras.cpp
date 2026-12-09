@@ -99,7 +99,7 @@ bool ServicoQuadras::editar(int quadraId, const std::string& nome,
     quadra->setNome(nome);
     quadra->setLocalizacao(localizacao);
     quadra->setPrecoHora(precoHora);
-    mensagens_.aviso("Dados e preço da quadra atualizados.");
+    mensagens_.aviso("Dados da quadra atualizados.");
     return true;
 }
 // Exclui a quadra do sistema. Retorna true se conseguiu, false se nao existe a quadra.

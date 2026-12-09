@@ -138,7 +138,8 @@ App::App()
       qNome_({250, 124, 300, 32}, "Nome do espaço"),
       qPreco_({250, 178, 140, 32}, "ex: 80,00", TextField::Filtro::Decimal, 10),
       qLocal_({400, 178, 150, 32}, "Ex: Bloco A", TextField::Filtro::Livre, 30),
-      qEdPreco_({230, 215, 180, 36}, "Novo preço/hora", TextField::Filtro::Decimal, 10),
+      qEdNome_({230, 184, 240, 36}, "Nome do espaço", TextField::Filtro::Livre, 120),
+      qEdPreco_({230, 280, 180, 36}, "Novo preço/hora", TextField::Filtro::Decimal, 10),
       qIdEdicaoCarregado_(-1),
       confirmarExclusaoQuadra_(false),
       qCategorias_{Checkbox(sf::Vector2f(250, 236), "Simples (descoberta, sem iluminação)", true),
@@ -163,10 +164,11 @@ App::App()
                     Checkbox(sf::Vector2f(690, 273), "Mensalista (-15%)", false, 250),
                     Checkbox(sf::Vector2f(690, 301), "Pico (+20%, 18h-22h)", false, 250)},
       qBotao_({250, 558, 300, 38}, "Cadastrar espaço"),
-      qAlternar_({230, 315, 190, 38}, "Inativar espaço", cor::selecao, cor::destaqueHover),
+      qAlternar_({230, 338, 190, 38}, "Inativar espaço", cor::selecao, cor::destaqueHover),
       qAplicar_({690, 340, 390, 38}, "Aplicar estratégia", cor::selecao, cor::destaqueHover),
-      qAtualizarPreco_({425, 215, 190, 36}, "Salvar novo preço", cor::destaque, cor::destaqueHover),
-      qExcluir_({230, 362, 190, 38}, "Excluir espaço", cor::perigo, cor::perigoHover),
+      qRenomear_({485, 184, 160, 36}, "Salvar nome", cor::destaque, cor::destaqueHover),
+      qAtualizarPreco_({425, 280, 190, 36}, "Salvar novo preço", cor::destaque, cor::destaqueHover),
+      qExcluir_({445, 338, 190, 38}, "Excluir espaço", cor::perigo, cor::perigoHover),
       qLista_({230, 112, 850, 455}, "Nenhum espaço esportivo cadastrado."),
       vitrineAcao_({820, 590, 260, 44}, "Reservar espaço", cor::destaque, cor::destaqueHover),
       configVoltar_({900, 24, 180, 38}, "Voltar à vitrine", cor::painel, cor::borda),
@@ -294,11 +296,12 @@ int App::camposDaTela(TextField* campos[]) {
         return 3;
     }
     if (tela_ == Tela::ConfigurarQuadra && perfil_ == PerfilAcesso::Gestor) {
-        campos[0] = &qEdPreco_;
-        campos[1] = &mInicio_;
-        campos[2] = &mFim_;
-        campos[3] = &mMotivo_;
-        return 4;
+        campos[0] = &qEdNome_;
+        campos[1] = &qEdPreco_;
+        campos[2] = &mInicio_;
+        campos[3] = &mFim_;
+        campos[4] = &mMotivo_;
+        return 5;
     }
     if (tela_ == Tela::ConfigurarQuadra) {
         campos[0] = &mInicio_;
@@ -429,6 +432,8 @@ bool App::tratarTelaConfiguracao(const sf::Event& e) {
         if (qEstrategias_[i].clique(e)) selecionarEstrategia(i);
     if (qAlternar_.clique(e)) acaoAlternarQuadra();
     if (qAplicar_.clique(e)) acaoAplicarEstrategia();
+    qEdNome_.tratar(e);
+    if (qRenomear_.clique(e)) acaoRenomearQuadra();
     qEdPreco_.tratar(e);
     if (qAtualizarPreco_.clique(e)) acaoAtualizarPreco();
     if (qExcluir_.clique(e)) {

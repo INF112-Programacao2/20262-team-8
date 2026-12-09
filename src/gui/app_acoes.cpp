@@ -260,11 +260,13 @@ void App::carregarCamposQuadraSelecionada() {
     confirmarExclusaoQuadra_ = false;
     qExcluir_.setRotulo("Excluir espaço");
     if (q == nullptr) {
+        qEdNome_.limpar();
         qEdPreco_.limpar();
         qAlternar_.setRotulo("Ativar / inativar");
         selecionarEstrategia(0);
         return;
     }
+    qEdNome_.definir(q->getNome());
     qEdPreco_.definir(decimalTexto(q->getPrecoHora()));
     qAlternar_.setRotulo(q->isAtiva() ? "Inativar espaço" : "Ativar espaço");
     const EstrategiaPreco* estrategia = q->getEstrategia();
@@ -272,6 +274,24 @@ void App::carregarCamposQuadraSelecionada() {
     // Converte o nome da estratégia atual no índice do botão correspondente.
     selecionarEstrategia(nomeEstrategia == "Mensalista" ? 1 :
                          (nomeEstrategia == "Horário de pico" ? 2 : 0));
+}
+
+// Atualiza o nome da quadra selecionada sem alterar sua localização ou preço.
+void App::acaoRenomearQuadra() {
+    const int id = qLista_.selecionadoId();
+    const Quadra* quadra = sistema_.buscarQuadra(id);
+    if (quadra == nullptr) {
+        mensagem("Selecione um espaço antes de alterar o nome.", false);
+        return;
+    }
+    if (!sistema_.editarQuadra(id, qEdNome_.valor(), quadra->getLocalizacao(),
+                               quadra->getPrecoHora())) {
+        mensagem(sistema_.getUltimoErro(), false);
+        return;
+    }
+    atualizarListas();
+    carregarCamposQuadraSelecionada();
+    mensagemComAviso("Nome do espaço atualizado.");
 }
 
 // Exclusão em dois cliques: o primeiro pede confirmação, o segundo exclui de fato.

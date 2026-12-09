@@ -53,6 +53,7 @@ private:
     void acaoDesbloquearCliente();
     void acaoCadastrarQuadra();
     void acaoAlternarQuadra();
+    void acaoRenomearQuadra();
     void acaoAtualizarPreco();
     void acaoExcluirQuadra();
     void carregarCamposQuadraSelecionada();
@@ -95,14 +96,14 @@ private:
 
     // Quadras
     ui::TextField qNome_, qPreco_, qLocal_;
-    ui::TextField qEdPreco_;
+    ui::TextField qEdNome_, qEdPreco_;
     int qIdEdicaoCarregado_;
     bool confirmarExclusaoQuadra_;
     ui::Checkbox qCategorias_[4];
     ui::Checkbox qPoliticas_[3];
     ui::Checkbox qModalidades_[11];
     ui::Checkbox qEstrategias_[3];
-    ui::Button qBotao_, qAlternar_, qAplicar_, qAtualizarPreco_, qExcluir_;
+    ui::Button qBotao_, qAlternar_, qAplicar_, qRenomear_, qAtualizarPreco_, qExcluir_;
     ui::ListView qLista_;
     ui::Button vitrineAcao_, configVoltar_;
 

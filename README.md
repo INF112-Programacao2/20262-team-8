@@ -61,7 +61,7 @@ O sistema possui dois perfis de navegação:
 - Avaliação de reservas concluídas.
 
 ### 🛠️ Área do gestor
-- Cadastro, edição e exclusão de espaços esportivos.
+- Cadastro, renomeação, edição de dados e exclusão de espaços esportivos.
 - Ativação e desativação de espaços.
 - Definição do preço-base e da estratégia de precificação.
 - Consulta das reservas recebidas.

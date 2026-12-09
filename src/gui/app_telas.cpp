@@ -342,14 +342,19 @@ void App::desenharConfigurarQuadra() {
     texto(janela_, "Categoria: " + q->getCategoria() + "  |  Política de cancelamento: " +
           politicaDaQuadra(*q), 13, 248, 130, cor::textoFraco);
 
+    // Bloco: alterar o nome do espaço.
+    texto(janela_, "NOME DO ESPAÇO", 13, 230, 160, cor::texto, true);
+    qEdNome_.desenhar(janela_, relogio_);
+    qRenomear_.desenhar(janela_);
+
     // Bloco: alterar o preço por hora.
-    texto(janela_, "PREÇO DO ESPAÇO", 13, 230, 160, cor::texto, true);
-    texto(janela_, "Novo preço por hora (R$)", 12, 230, 184, cor::textoFraco);
+    texto(janela_, "PREÇO DO ESPAÇO", 13, 230, 236, cor::texto, true);
+    texto(janela_, "Novo preço por hora (R$)", 12, 230, 258, cor::textoFraco);
     qEdPreco_.desenhar(janela_, relogio_);
     qAtualizarPreco_.desenhar(janela_);
 
     // Bloco: ativar/desativar e excluir o espaço.
-    texto(janela_, "SITUAÇÃO", 13, 230, 275, cor::texto, true);
+    texto(janela_, "SITUAÇÃO", 13, 230, 315, cor::texto, true);
     qAlternar_.desenhar(janela_);
     qExcluir_.desenhar(janela_);
 
