@@ -62,22 +62,23 @@ int ServicoReservas::criar(int clienteId, int quadraId, const std::string& data,
     if (quadra == nullptr) {
         throw ErroNaoEncontrado("Selecione uma quadra.");
     }
+    // Primeiro validamos o formato dos dados; so depois, as regras de estado.
     if (!Data::valida(data)) {
         throw ErroValidacao("Data inválida. Use o formato DD/MM/AAAA.");
-    }
-    if (data < relogio_.getData()) {
-        throw ErroEstadoInvalido("Essa data já passou (hoje é " + dataIsoParaBrMensagem(relogio_.getData()) + ").");
-    }
-    // No próprio dia, também não pode reservar um horário que já começou ou passou.
-    if (data == relogio_.getData() && horarioInicio <= relogio_.getHora()) {
-        throw ErroConflito("Esse horário já passou ou já começou (agora são " +
-                        std::to_string(relogio_.getHora()) + "h). Escolha um horário futuro.");
     }
     if (horarioInicio < 0 || horarioInicio > 23) {
         throw ErroValidacao("Horário de início inválido (0 a 23).");
     }
     if (duracao < 1 || horarioInicio + duracao > 24) {
         throw ErroValidacao("Duração inválida para o horário informado.");
+    }
+    if (data < relogio_.getData()) {
+        throw ErroEstadoInvalido("Essa data já passou (hoje é " + dataIsoParaBrMensagem(relogio_.getData()) + ").");
+    }
+    // No próprio dia, também não pode reservar um horário que já começou ou passou.
+    if (data == relogio_.getData() && horarioInicio <= relogio_.getHora()) {
+        throw ErroEstadoInvalido("Esse horário já passou ou já começou (agora são " +
+                        std::to_string(relogio_.getHora()) + "h). Escolha um horário futuro.");
     }
     if (!quadra->isAtiva()) {
         throw ErroEstadoInvalido("A quadra está inativa.");
@@ -137,8 +138,10 @@ double ServicoReservas::cancelar(int reservaId) {
     if (!reserva->estaAtiva()) {
         throw ErroEstadoInvalido("Só é possível cancelar reservas confirmadas.");
     }
-    if (reserva->getDataReserva() < relogio_.getData()) {
-        throw ErroEstadoInvalido("Essa reserva já passou: conclua ou registre a falta.");
+    // Reserva que ja comecou (ou ja passou) nao pode mais ser cancelada com reembolso:
+    // o gestor deve conclui-la ou registrar a falta.
+    if (jaComecou(*reserva)) {
+        throw ErroEstadoInvalido("Essa reserva já começou ou já passou: conclua ou registre a falta.");
     }
 
     // A politica da quadra decide quantos % sao devolvidos (polimorfismo).
@@ -206,12 +209,15 @@ bool ServicoReservas::registrarFalta(int reservaId) {
     return true;
 }
 // Cancela (com reembolso total e cupom para o cliente) as reservas confirmadas da quadra
+// que ainda nao comecaram, dentro do periodo.
 int ServicoReservas::cancelarNoPeriodo(int quadraId, const std::string& dataInicio,
                                        const std::string& dataFim, int cupomPercentual) {
     int canceladas = 0;
     for (int i = 0; i < reservas_.tamanho(); i++) {
         Reserva* r = reservas_.obter(i);
-        if (r->estaAtiva() && r->getQuadraId() == quadraId &&
+        // Reservas que ja comecaram/aconteceram nao sao afetadas: cabem ao gestor
+        // (concluir ou registrar falta), e nao devem gerar reembolso nem cupom.
+        if (r->estaAtiva() && r->getQuadraId() == quadraId && !jaComecou(*r) &&
             r->getDataReserva() >= dataInicio && r->getDataReserva() <= dataFim) {
             r->cancelarReserva(r->getValorTotal());
             r->getCliente()->receberCupom(cupomPercentual);
