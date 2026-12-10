@@ -293,7 +293,7 @@ Execute os comandos a partir da pasta raiz do repositório.
 
 ### 1. Compilar
 
-**Linux / WSL / MSYS2:**
+**Linux / WSL /:**
 
 ```bash
 make
@@ -309,7 +309,7 @@ Configura e compila a aplicação com interface gráfica. O CMake é utilizado i
 
 ### 2. Executar
 
-**Linux / WSL / MSYS2:**
+**Linux / WSL /:**
 
 ```bash
 make run
@@ -325,7 +325,7 @@ Garante a compilação, caso necessária, e inicia a interface gráfica.
 
 ### 3. Limpar arquivos gerados
 
-**Linux / WSL / MSYS2:**
+**Linux / WSL /:**
 
 ```bash
 make clean
