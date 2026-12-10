@@ -284,21 +284,6 @@ Certifique-se de que as ferramentas estejam disponíveis no PATH do sistema.
 
 Uma alternativa é utilizar o ambiente **MSYS2 UCRT64**, com as mesmas ferramentas instaladas.
 
-### Compilação no PowerShell
-
-Execute os comandos a partir da pasta raiz do repositório.
-
-Na primeira compilação, utilize:
-
-```powershell
-mingw32-make GERADOR="MinGW Makefiles"
-```
-
-Nas compilações seguintes, utilize:
-
-```powershell
-mingw32-make
-```
 
 **Observação:** caso o projeto tenha sido compilado anteriormente em outro ambiente, remova a pasta `build-cmake` antes de realizar a primeira compilação no Windows. Não reutilize arquivos de compilação gerados pelo WSL.
 
