@@ -1,49 +1,127 @@
-# Gerenciador de Reservas de Quadras
+# ============================================================
+# GERENCIADOR DE RESERVAS DE QUADRAS
+# ============================================================
 #
-#   make            -> compila e gera o programa "reservas" (usa o CMake; baixa o SFML 3 sozinho se precisar)
-#   make run        -> compila (se precisar) e abre o modo interativo (janela)
-#   make run-lote   -> compila (se precisar) e roda o modo headless com exemplos/entrada.txt,
-#                      gerando saida.txt (sem abrir janela)
-#   make clean      -> apaga os arquivos gerados (pastas build/ e build-cmake/ e o programa)
+# COMANDOS:
 #
-# No Windows com MinGW:  make GERADOR="MinGW Makefiles"
+# Linux / Ubuntu / WSL:
+#   make          -> compila a interface grafica usando CMake.
+#   make run      -> compila (se necessario) e abre a interface.
+#   make run-lote -> compila e executa o modo Headless.
+#   make clean    -> remove os arquivos gerados.
+#
+# Windows / PowerShell com MinGW:
+#   mingw32-make GERADOR="MinGW Makefiles"
+#   mingw32-make run
+#   mingw32-make run-lote
+#   mingw32-make clean
+#
+# OBSERVACOES:
+# - A interface grafica utiliza SFML 3.
+# - O CMake baixa a SFML automaticamente quando necessario.
+# - O modo Headless nao depende da SFML.
+# - Os arquivos intermediarios do Headless ficam em build/.
+# - Nao compartilhe build/ e build-cmake entre Windows e WSL.
+
+# ============================================================
+# CONFIGURACOES GERAIS
+# ============================================================
+
+.DEFAULT_GOAL := reservas
 
 CXX      = g++
-CXXFLAGS = -std=c++17 -Wall -Wextra -Iinclude -MMD -MP
+CXXFLAGS = -std=c++17 -Wall -Wextra -Iinclude
+
 GERADOR ?=
 
-# Regras do sistema (sem interface): compartilhadas pela GUI e pelo Headless.
+# Detecta o ambiente Windows.
+ifeq ($(OS),Windows_NT)
+    EXE_EXT = .exe
+    EXEC_GUI = .\reservas.exe
+    EXEC_LOTE = .\reservas-lote.exe
+else
+    EXE_EXT =
+    EXEC_GUI = ./reservas
+    EXEC_LOTE = ./reservas-lote
+endif
+
+# ============================================================
+# ARQUIVOS DO MODO HEADLESS
+# ============================================================
+
+# Diretorios que contem as classes compartilhadas.
 PASTAS_DOMINIO = modelos politicas estrategias sistema util
+
+# Arquivos-fonte do dominio.
 FONTES_DOMINIO = $(foreach p,$(PASTAS_DOMINIO),$(wildcard src/$(p)/*.cpp))
+
+# Objetos gerados dentro de build/.
 OBJ_DOMINIO = $(FONTES_DOMINIO:src/%.cpp=build/%.o)
+
+# Arquivo principal do modo Headless.
 OBJ_HEADLESS = build/main_lote.o
 
-# O programa completo (com janela) e montado pelo CMake, que acha ou baixa o SFML 3.
+# Arquivos de dependencias dos cabecalhos.
+DEP_DOMINIO = $(OBJ_DOMINIO:.o=.d)
+DEP_HEADLESS = $(OBJ_HEADLESS:.o=.d)
+
+# ============================================================
+# INTERFACE GRAFICA
+# ============================================================
+
+# Compila a interface grafica utilizando CMake.
+# A SFML 3 e obtida automaticamente pelo CMake se necessario.
+
 reservas:
-	cmake -S . -B build-cmake -DBUILD_GUI=ON -DBUILD_HEADLESS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 $(if $(GERADOR),-G "$(GERADOR)")
+	cmake -S . -B build-cmake -DBUILD_GUI=ON -DBUILD_HEADLESS=OFF $(if $(GERADOR),-G "$(GERADOR)")
 	cmake --build build-cmake -j4
 
+# Executa a interface grafica.
 run: reservas
-	./reservas
+	$(EXEC_GUI)
 
-# O Headless e compilado separadamente: nao depende da GUI, de SFML nem do CMake.
+# ============================================================
+# MODO HEADLESS
+# ============================================================
+
+# Compila e executa o processamento em lote.
+# Nao utiliza SFML nem depende da compilacao grafica.
+
 run-lote: reservas-lote
-	./reservas-lote exemplos/entrada.txt saida.txt
+	$(EXEC_LOTE) exemplos/entrada.txt saida.txt
 	@echo "Resultado gravado em saida.txt"
 
+# Gera o executavel do modo Headless.
 reservas-lote: $(OBJ_HEADLESS) $(OBJ_DOMINIO)
-	$(CXX) $^ -o $@
+	$(CXX) $^ -o $@$(EXE_EXT)
 
+# ============================================================
+# COMPILACAO DOS ARQUIVOS OBJETO
+# ============================================================
+
+# Cria o diretorio correspondente e compila o arquivo.
+# Os arquivos .o e .d ficam dentro de build/.
 
 build/%.o: src/%.cpp
-	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+	@cmake -E make_directory "$(@D)"
+	$(CXX) $(CXXFLAGS) -MMD -MP -MF "$(@:.o=.d)" -c "$<" -o "$@"
 
+# ============================================================
+# LIMPEZA
+# ============================================================
 
+# Remove diretorios, executaveis e resultados gerados.
 clean:
-	rm -rf build build-cmake reservas reservas.exe reservas-lote reservas-lote.exe saida.txt
+	cmake -E rm -rf build build-cmake reservas reservas.exe reservas-lote reservas-lote.exe saida.txt
 
-# Dependencias dos cabecalhos (geradas pelo -MMD): mexer num .hpp recompila o que usa ele.
--include $(OBJ_DOMINIO:.o=.d) $(OBJ_HEADLESS:.o=.d)
+# ============================================================
+# DEPENDENCIAS DOS CABECALHOS
+# ============================================================
+
+-include $(DEP_DOMINIO) $(DEP_HEADLESS)
+
+# ============================================================
+# ALVOS QUE NAO REPRESENTAM ARQUIVOS
+# ============================================================
 
 .PHONY: reservas run run-lote clean
