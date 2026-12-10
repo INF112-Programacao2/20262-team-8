@@ -263,58 +263,99 @@ Para compilar o projeto, são necessários:
 - Dependências de sistema necessárias para a SFML 3.
 - Conexão com a internet na primeira compilação caso a SFML 3 não esteja instalada, pois a configuração pode baixá-la automaticamente.
 
-### 🐧 Linux / WSL (Ubuntu)
+## 🐧 Linux / WSL (Ubuntu)
 
 Instale as ferramentas e bibliotecas de desenvolvimento:
 
 ```bash
 sudo apt update
 sudo apt install build-essential cmake git \
-  libx11-dev libxrandr-dev libxcursor-dev libxi-dev libudev-dev \
-  libfreetype-dev libgl1-mesa-dev libegl1-mesa-dev
+    libx11-dev libxrandr-dev libxcursor-dev libxi-dev \
+    libfreetype-dev libgl1-mesa-dev libegl1-mesa-dev
 ```
 
 No WSL, recomenda-se utilizar o WSLg para executar a interface gráfica. Em caso de problemas com a abertura da janela, verifique se o WSL está atualizado.
 
-### 🪟 Windows
+## 🪟 Windows
 
-Uma opção é utilizar o ambiente **MSYS2 UCRT64**, com compilador MinGW-w64, GNU Make e CMake instalados. Nesse ambiente, a compilação pode ser feita com:
+É possível compilar o projeto utilizando o **MinGW-w64**, GNU Make e CMake instalados no Windows.
 
-```bash
-make GERADOR="MinGW Makefiles"
+Certifique-se de que as ferramentas estejam disponíveis no PATH do sistema.
+
+Uma alternativa é utilizar o ambiente **MSYS2 UCRT64**, com as mesmas ferramentas instaladas.
+
+### Compilação no PowerShell
+
+Execute os comandos a partir da pasta raiz do repositório.
+
+Na primeira compilação, utilize:
+
+```powershell
+mingw32-make GERADOR="MinGW Makefiles"
 ```
 
----
+Nas compilações seguintes, utilize:
 
-## ▶️ Compilação e execução  
+```powershell
+mingw32-make
+```
+
+**Observação:** caso o projeto tenha sido compilado anteriormente em outro ambiente, remova a pasta `build-cmake` antes de realizar a primeira compilação no Windows. Não reutilize arquivos de compilação gerados pelo WSL.
+
+## ▶️ Compilação e execução
 
 Execute os comandos a partir da pasta raiz do repositório.
 
 ### 1. Compilar
 
+**Linux / WSL / MSYS2:**
+
 ```bash
 make
+```
+
+**Windows (PowerShell):**
+
+```powershell
+mingw32-make GERADOR="MinGW Makefiles"
 ```
 
 Configura e compila a aplicação com interface gráfica. O CMake é utilizado internamente pelo Makefile.
 
 ### 2. Executar
 
+**Linux / WSL / MSYS2:**
+
 ```bash
 make run
+```
+
+**Windows (PowerShell):**
+
+```powershell
+mingw32-make run
 ```
 
 Garante a compilação, caso necessária, e inicia a interface gráfica.
 
 ### 3. Limpar arquivos gerados
 
+**Linux / WSL / MSYS2:**
+
 ```bash
 make clean
 ```
 
+**Windows (PowerShell):**
+
+```powershell
+Remove-Item -Recurse -Force build, build-cmake -ErrorAction SilentlyContinue
+Remove-Item -Force reservas.exe, reservas-lote.exe, saida.txt -ErrorAction SilentlyContinue
+```
+
 Remove os diretórios e executáveis gerados durante a compilação.
 
-**Observação:** para o fluxo normal de entrega, utilize `make` e, em seguida, `make run`. Não é necessário executar comandos CMake manualmente.
+**Observação:** para o fluxo normal de entrega, utilize o comando de compilação correspondente ao seu ambiente e, em seguida, o comando de execução. Não é necessário executar comandos CMake manualmente.
 
 ## 📄 Modo em lote (*headless*)  
 
