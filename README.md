@@ -262,7 +262,16 @@ Para compilar o projeto, são necessários:
 - **Git**.
 - Dependências de sistema necessárias para a SFML 3.
 - Conexão com a internet na primeira compilação caso a SFML 3 não esteja instalada, pois a configuração pode baixá-la automaticamente.
+- 
+📥 Localização do projeto no Windows
 
+Após baixar ou clonar o repositório, recomenda-se extrair a pasta do projeto diretamente no disco local C:, utilizando um caminho simples, sem espaços ou caracteres especiais.
+
+Exemplo:
+
+C:\20262-team-8
+
+Importante: evite caminhos como Área de Trabalho ou pastas com nomes que contenham espaços e acentos, pois isso pode causar problemas durante a compilação com o MinGW.
 ## 🐧 Linux / WSL (Ubuntu)
 
 Instale as ferramentas e bibliotecas de desenvolvimento:
