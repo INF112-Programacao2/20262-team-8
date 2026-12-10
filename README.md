@@ -342,19 +342,34 @@ Remove os diretórios e executáveis gerados durante a compilação.
 
 **Observação:** para o fluxo normal de entrega, utilize o comando de compilação correspondente ao seu ambiente e, em seguida, o comando de execução. Não é necessário executar comandos CMake manualmente.
 
-## 📄 Modo em lote (*headless*)  
+## 📄 Modo em lote (*headless*)
 
 Além da interface gráfica, o projeto possui um executável independente para processar comandos a partir de um arquivo de entrada, sem abrir uma janela gráfica.
 
-Para compilar e executar o exemplo disponibilizado:
+O programa utiliza `exemplos/entrada.txt` como arquivo de entrada e grava o relatório gerado em `saida.txt`.
+
+### 🐧 Ubuntu / WSL
+
+Para compilar e executar o exemplo disponibilizado, utilize:
 
 ```bash
 make run-lote
 ```
 
-O programa utiliza `exemplos/entrada.txt` como arquivo de entrada e grava o relatório em `saida.txt`.
+### 🪟 Windows (PowerShell)
 
----
+Certifique-se de que o MinGW esteja instalado e disponível no PATH. Em seguida, execute:
+
+```powershell
+mingw32-make run-lote
+```
+
+### 📁 Arquivos utilizados
+
+- **Entrada:** `exemplos/entrada.txt`
+- **Saída:** `saida.txt`
+
+O relatório será gerado automaticamente na pasta principal do projeto.
 
 ## 👥 Equipe  
 
